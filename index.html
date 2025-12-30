@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KidsWallet - Porte-monnaie virtuel</title>
+    <meta name="theme-color" content="#007AFF">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="KidsWallet">
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div id="app">
+        <header>
+            <h1>💰 KidsWallet</h1>
+            <div class="mode-toggle">
+                <button id="childMode" class="mode-btn active">👶 Enfant</button>
+                <button id="parentMode" class="mode-btn">👨‍👩‍👧‍👦 Parent</button>
+            </div>
+        </header>
+
+        <main id="mainContent">
+            <!-- Contenu dynamique -->
+        </main>
+    </div>
+
+    <!-- Firebase SDK -->
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+    
+    <script>
+        // Configuration intégrée
+        window.KidsWalletConfig = {
+            syncEnabled: true,
+            isDevelopment: false,
+            sync: { autoSync: true, syncInterval: 30000, retryAttempts: 3, retryDelay: 5000 },
+            ui: { showSyncStatus: true, enableNotifications: true, darkModeSupport: true },
+            data: { autoBackup: true, maxBackups: 5, compressionEnabled: false },
+            messages: {
+                syncUnavailable: 'Synchronisation non disponible - fonctionnement en mode local',
+                offlineMode: 'Mode hors ligne - les données seront synchronisées à la reconnexion',
+                syncError: 'Erreur de synchronisation - vos données sont sauvegardées localement'
+            }
+        };
+
+        // Configuration Firebase
+        const firebaseConfig = {
+            apiKey: "AIzaSyAhmoRybwBDFpfEoc0SWmFjNsf8tcHbTK8",
+            authDomain: "kidswallet-b0ba3.firebaseapp.com",
+            projectId: "kidswallet-b0ba3",
+            storageBucket: "kidswallet-b0ba3.firebasestorage.app",
+            messagingSenderId: "1048820811306",
+            appId: "1:1048820811306:web:ba34a9adeb556b91bbe553",
+            measurementId: "G-9RJDVW91PH"
+        };
+
+        // Initialiser Firebase
+        let firebaseApp, firebaseDb;
+        try {
+            firebaseApp = firebase.initializeApp(firebaseConfig);
+            firebaseDb = firebase.firestore();
+            window.firebaseApp = firebaseApp;
+            window.firebaseDb = firebaseDb;
+            window.firebaseConfig = firebaseConfig;
+            console.log('✅ Firebase initialisé');
+            
+            // Forcer l'utilisation du document Firebase existant
+            const knownFamilyId = 'family_mjsaiy44_oiti2fadz';
+            const currentFamilyId = localStorage.getItem('familyId');
+            if (!currentFamilyId || currentFamilyId !== knownFamilyId) {
+                console.log('🔧 Correction du familyId vers le document existant');
+                localStorage.setItem('familyId', knownFamilyId);
+            }
+        } catch (error) {
+            console.error('❌ Erreur Firebase:', error);
+        }
+
+        // Fonctions utilitaires
+        window.isSyncAvailable = function() {
+            return window.KidsWalletConfig.syncEnabled && 
+                   typeof firebaseDb !== 'undefined' && 
+                   navigator.onLine;
+        };
+
+        window.showSyncStatus = function(message, type = 'info') {
+            if (!window.KidsWalletConfig.ui.enableNotifications) return;
+            console.log(`[${type.toUpperCase()}] ${message}`);
+            if (window.app && typeof window.app.showNotification === 'function') {
+                const icons = { info: 'ℹ️', success: '✅', warning: '⚠️', error: '❌' };
+                window.app.showNotification(`${icons[type] || 'ℹ️'} ${message}`);
+            }
+        };
+
+        // Chargement des scripts
+        function loadScript(src) {
+            return new Promise((resolve, reject) => {
+                const script = document.createElement('script');
+                script.src = src;
+                script.onload = resolve;
+                script.onerror = reject;
+                document.head.appendChild(script);
+            });
+        }
+
+        async function initializeApp() {
+            try {
+                console.log('📦 Chargement de l\'application...');
+                
+                // Charger l'application principale
+                await loadScript('app-fixed.js');
+                console.log('✅ Application chargée');
+                
+                // Notification de statut
+                setTimeout(() => {
+                    if (firebaseDb) {
+                        window.showSyncStatus('Firebase activé - Synchronisation cloud disponible', 'success');
+                        console.log('🌐 Mode: Firebase + Cloud');
+                    } else {
+                        window.showSyncStatus('Mode local uniquement', 'info');
+                        console.log('💾 Mode: Local uniquement');
+                    }
+                }, 1000);
+                
+            } catch (error) {
+                console.error('❌ Erreur chargement:', error);
+                document.getElementById('mainContent').innerHTML = `
+                    <div style="text-align: center; padding: 40px;">
+                        <h2 style="color: #ff3b30;">❌ Erreur de chargement</h2>
+                        <p>Impossible de charger l'application.</p>
+                        <button onclick="location.reload()" style="padding: 12px 24px; background: #007AFF; color: white; border: none; border-radius: 8px; cursor: pointer;">
+                            🔄 Rafraîchir
+                        </button>
+                        <div style="margin-top: 20px; font-size: 12px; color: #666;">
+                            Erreur: ${error.message}
+                        </div>
+                    </div>
+                `;
+            }
+        }
+
+        // Initialisation
+        document.addEventListener('DOMContentLoaded', () => {
+            console.log('🚀 Initialisation KidsWallet...');
+            
+            // Afficher l'indicateur de chargement
+            document.getElementById('mainContent').innerHTML = `
+                <div style="text-align: center; padding: 60px 20px;">
+                    <div style="font-size: 48px; margin-bottom: 20px;">💰</div>
+                    <h2 style="margin: 0 0 16px 0; color: #1d1d1f;">KidsWallet</h2>
+                    <p style="color: #666; margin: 0 0 20px 0;">Chargement...</p>
+                    <div style="width: 40px; height: 4px; background: #e0e0e0; border-radius: 2px; margin: 0 auto; overflow: hidden;">
+                        <div style="width: 100%; height: 100%; background: linear-gradient(90deg, #007AFF, #5856D6); border-radius: 2px; animation: loading 2s ease-in-out infinite;"></div>
+                    </div>
+                    <p style="color: #999; font-size: 12px; margin-top: 20px;">
+                        ${window.location.hostname}
+                    </p>
+                </div>
+                <style>
+                    @keyframes loading {
+                        0% { transform: translateX(-100%); }
+                        50% { transform: translateX(0%); }
+                        100% { transform: translateX(100%); }
+                    }
+                </style>
+            `;
+            
+            // Démarrer l'initialisation
+            setTimeout(initializeApp, 500);
+        });
+
+        // Gestion des erreurs
+        window.addEventListener('error', (event) => {
+            console.error('Erreur globale:', event.error);
+        });
+    </script>
+</body>
+</html>
