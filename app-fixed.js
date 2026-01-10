@@ -6,9 +6,7 @@ class KidsWallet {
         // Document famille fixe pour la synchronisation
         this.FAMILY_DOCUMENT_ID = 'family_mk87jvtd_oeiqbr0f4';
         
-        // Charger et valider les données avec sécurité
-        this.loadSecureData();
-        
+        // Initialiser les variables sans charger les données locales immédiatement
         this.currentMode = 'child';
         this.currentWallet = null;
         this.monthlyAllocation = parseFloat(localStorage.getItem('monthlyAllocation')) || 20;
@@ -17,14 +15,13 @@ class KidsWallet {
         this.isDarkMode = localStorage.getItem('darkMode') === 'true';
         this.isFirstLaunch = !localStorage.getItem('hasLaunched');
         
+        // Initialiser avec un tableau vide - les données seront chargées depuis Firebase UNIQUEMENT
+        this.wallets = [];
+        
         // Log de démarrage sécurisé
         this.security.logSecurityEvent('app_start', {
-            walletsCount: this.wallets.length,
             hasPin: Boolean(this.parentPin)
         });
-        
-        // Nettoyer les portefeuilles supprimés qui pourraient avoir été restaurés
-        this.cleanupDeletedWallets();
         
         // Initialiser le service de synchronisation seulement si disponible
         try {
@@ -40,19 +37,15 @@ class KidsWallet {
             this.syncService = null;
         }
         
-        // Migration : ajouter monthlyAllocation aux portefeuilles existants
-        this.migrateWallets();
+        // NE PAS migrer ou charger les données locales ici - attendre Firebase
         
         this.init();
-        this.checkMonthlyAllocations();
-        this.checkMonthlyTasks();
-        this.checkGoalsProgress();
         this.applyTheme();
         
-        // Initialiser la synchronisation Firebase après que l'app soit prête
+        // Initialiser la synchronisation Firebase EN PREMIER et UNIQUEMENT
         setTimeout(() => {
             this.initializeFirebaseSync();
-        }, 1000);
+        }, 500);
         
         if (this.isFirstLaunch) {
             localStorage.setItem('hasLaunched', 'true');
@@ -2939,6 +2932,105 @@ class KidsWallet {
         }
     }
 
+    editTask(taskId) {
+        // Trouver la tâche dans tous les portefeuilles
+        let targetWallet = null;
+        let targetTask = null;
+        
+        for (const wallet of this.wallets) {
+            if (wallet.tasks) {
+                const task = wallet.tasks.find(t => t.id === taskId);
+                if (task) {
+                    targetWallet = wallet;
+                    targetTask = task;
+                    break;
+                }
+            }
+        }
+        
+        if (!targetTask) {
+            this.showNotification('❌ Tâche introuvable');
+            return;
+        }
+        
+        // Afficher le modal d'édition avec les valeurs actuelles
+        this.showModal(`
+            <div class="modal-header">
+                <h2>✏️ Modifier la tâche</h2>
+            </div>
+            <div class="form-group">
+                <label>Nom de la tâche *</label>
+                <input type="text" id="editTaskName" value="${targetTask.name}" placeholder="Ex: Ranger sa chambre">
+            </div>
+            <div class="form-group">
+                <label>Description (optionnel)</label>
+                <input type="text" id="editTaskDescription" value="${targetTask.description || ''}" placeholder="Détails de la tâche">
+            </div>
+            <div class="form-group">
+                <label>Récompense (€) *</label>
+                <div class="slider-container">
+                    <input type="range" id="editTaskReward" min="0.5" max="5" step="0.5" value="${targetTask.reward}" class="slider" oninput="app.updateSliderValue('editTaskReward', this.value)">
+                    <div class="slider-value">
+                        <span id="editTaskRewardValue">${targetTask.reward.toFixed(2).replace('.', ',')}</span>€
+                    </div>
+                </div>
+            </div>
+            <div class="form-group">
+                <label>Emoji</label>
+                <input type="text" id="editTaskEmoji" value="${targetTask.emoji || '✅'}" placeholder="🧹" maxlength="2">
+            </div>
+            <div class="modal-actions">
+                <button class="btn" onclick="app.closeModal()">Annuler</button>
+                <button class="btn btn-primary" onclick="app.updateTask('${taskId}')">Sauvegarder</button>
+            </div>
+        `);
+    }
+
+    updateTask(taskId) {
+        const name = document.getElementById('editTaskName').value.trim();
+        const description = document.getElementById('editTaskDescription').value.trim();
+        const reward = parseFloat(document.getElementById('editTaskReward').value);
+        const emoji = document.getElementById('editTaskEmoji').value.trim() || '✅';
+        
+        if (!name || !reward || reward <= 0) {
+            this.showNotification('❌ Veuillez remplir tous les champs obligatoires');
+            return;
+        }
+
+        // Validation sécurisée
+        if (!this.security.validateDescription(name)) {
+            this.showNotification('❌ Nom de tâche invalide (1-200 caractères)');
+            return;
+        }
+
+        if (!this.security.validateAmount(reward)) {
+            this.showNotification('❌ Montant de récompense invalide (0.5-5€)');
+            return;
+        }
+
+        // Trouver et mettre à jour la tâche
+        for (const wallet of this.wallets) {
+            if (wallet.tasks) {
+                const task = wallet.tasks.find(t => t.id === taskId);
+                if (task) {
+                    task.name = this.security.sanitizeInput(name);
+                    task.description = this.security.sanitizeInput(description);
+                    task.reward = reward;
+                    task.emoji = emoji;
+                    task.modifiedDate = new Date().toISOString();
+                    
+                    this.saveData();
+                    this.closeModal();
+                    this.render();
+                    this.showNotification(`✏️ Tâche "${task.name}" modifiée avec succès`);
+                    return;
+                }
+            }
+        }
+        
+        this.showNotification('❌ Erreur lors de la modification de la tâche');
+    }
+
     deleteTask(taskId) {
         // Trouver et supprimer la tâche dans tous les portefeuilles
         for (const wallet of this.wallets) {
@@ -3336,6 +3428,14 @@ class KidsWallet {
         // Vérifier si la synchronisation est activée
         if (!window.KidsWalletConfig?.syncEnabled) {
             console.log('🔒 Synchronisation désactivée par configuration');
+            // En mode local uniquement, charger les données locales
+            this.loadSecureData();
+            this.cleanupDeletedWallets();
+            this.migrateWallets();
+            this.checkMonthlyAllocations();
+            this.checkMonthlyTasks();
+            this.checkGoalsProgress();
+            this.render();
             return;
         }
 
@@ -3350,6 +3450,14 @@ class KidsWallet {
         if (!window.firebaseDb) {
             console.log('🔒 Firebase non disponible après 10 tentatives - Mode local uniquement');
             this.showNotification('💾 Mode local activé - Firebase indisponible');
+            // En mode local uniquement, charger les données locales
+            this.loadSecureData();
+            this.cleanupDeletedWallets();
+            this.migrateWallets();
+            this.checkMonthlyAllocations();
+            this.checkMonthlyTasks();
+            this.checkGoalsProgress();
+            this.render();
             return;
         }
 
@@ -3372,47 +3480,53 @@ class KidsWallet {
                 });
 
                 if (data.wallets && Array.isArray(data.wallets) && data.wallets.length > 0) {
-                    // Comparer les timestamps pour déterminer quelle version utiliser
-                    const firebaseTime = new Date(data.lastSyncTime || '1970-01-01');
-                    const localTime = new Date(localStorage.getItem('lastSyncTime') || '1970-01-01');
-
-                    console.log('🕒 Comparaison des timestamps:', {
-                        firebase: firebaseTime.toISOString(),
-                        local: localTime.toISOString(),
-                        firebaseNewer: firebaseTime > localTime
-                    });
-
-                    if (firebaseTime > localTime || this.wallets.length === 0) {
-                        console.log('☁️ Chargement des données depuis Firebase');
-                        
-                        // Nettoyer et valider les données Firebase
-                        const cleanWallets = data.wallets
-                            .map(wallet => this.security ? this.security.sanitizeWalletData(wallet) : wallet)
-                            .filter(Boolean);
-                        
-                        this.wallets = cleanWallets;
-                        localStorage.setItem('wallets', JSON.stringify(cleanWallets));
-                        localStorage.setItem('lastSyncTime', data.lastSyncTime);
-                        
-                        this.render();
-                        this.showNotification(`☁️ ${cleanWallets.length} portefeuilles synchronisés depuis le cloud`);
-                        
-                        // Log de sécurité
-                        if (this.security) {
-                            this.security.logSecurityEvent('firebase_sync_loaded', {
-                                walletsCount: cleanWallets.length,
-                                source: 'firebase'
-                            });
-                        }
-                    } else {
-                        console.log('📱 Données locales plus récentes, sauvegarde sur Firebase');
+                    console.log('☁️ Chargement des données depuis Firebase (priorité absolue)');
+                    
+                    // TOUJOURS charger les données Firebase en priorité - JAMAIS les données locales
+                    const cleanWallets = data.wallets
+                        .map(wallet => this.security ? this.security.sanitizeWalletData(wallet) : wallet)
+                        .filter(Boolean);
+                    
+                    this.wallets = cleanWallets;
+                    localStorage.setItem('wallets', JSON.stringify(cleanWallets));
+                    localStorage.setItem('lastSyncTime', data.lastSyncTime || new Date().toISOString());
+                    
+                    // Nettoyer les portefeuilles supprimés après chargement Firebase
+                    this.cleanupDeletedWallets();
+                    
+                    // Effectuer les vérifications après chargement Firebase
+                    this.migrateWallets();
+                    this.checkMonthlyAllocations();
+                    this.checkMonthlyTasks();
+                    this.checkGoalsProgress();
+                    this.render();
+                    
+                    this.showNotification(`☁️ ${cleanWallets.length} portefeuilles chargés depuis le cloud`);
+                    
+                    // Log de sécurité
+                    if (this.security) {
+                        this.security.logSecurityEvent('firebase_sync_loaded', {
+                            walletsCount: cleanWallets.length,
+                            source: 'firebase'
+                        });
+                    }
+                } else {
+                    // Pas de données Firebase valides, mais le document existe
+                    console.log('📱 Document Firebase vide, vérification des données locales comme fallback');
+                    this.loadSecureData();
+                    this.cleanupDeletedWallets();
+                    
+                    if (this.wallets.length > 0) {
+                        console.log('📤 Sauvegarde des données locales sur Firebase');
+                        this.migrateWallets();
                         await this.saveToFirebase();
                         this.showNotification('☁️ Données locales sauvegardées sur le cloud');
                     }
-                } else if (this.wallets.length > 0) {
-                    console.log('📤 Sauvegarde des données locales sur Firebase');
-                    await this.saveToFirebase();
-                    this.showNotification('☁️ Données locales sauvegardées sur le cloud');
+                    
+                    this.checkMonthlyAllocations();
+                    this.checkMonthlyTasks();
+                    this.checkGoalsProgress();
+                    this.render();
                 }
 
                 // Configurer la synchronisation en temps réel
@@ -3420,19 +3534,38 @@ class KidsWallet {
                 console.log('🔄 Synchronisation temps réel activée');
                 
             } else {
-                console.log('📄 Aucune donnée Firebase, première synchronisation');
+                console.log('📄 Aucun document Firebase, vérification des données locales');
+                this.loadSecureData();
+                this.cleanupDeletedWallets();
+                
                 if (this.wallets.length > 0) {
+                    console.log('📤 Première synchronisation vers Firebase');
+                    this.migrateWallets();
                     await this.saveToFirebase();
                     this.showNotification('☁️ Première synchronisation terminée');
                 } else {
-                    this.showNotification('💾 Mode local - Créez un portefeuille pour activer la sync');
+                    this.showNotification('💾 Aucune donnée - Créez votre premier portefeuille');
                 }
+                
+                this.checkMonthlyAllocations();
+                this.checkMonthlyTasks();
+                this.checkGoalsProgress();
+                this.render();
             }
 
         } catch (error) {
             console.error('❌ Erreur lors de l\'initialisation Firebase:', error);
             console.log('🔒 Basculement en mode local uniquement');
             this.showNotification('💾 Mode local activé - Erreur de synchronisation');
+            
+            // En cas d'erreur Firebase, charger les données locales
+            this.loadSecureData();
+            this.cleanupDeletedWallets();
+            this.migrateWallets();
+            this.checkMonthlyAllocations();
+            this.checkMonthlyTasks();
+            this.checkGoalsProgress();
+            this.render();
             
             // Log de sécurité
             if (this.security) {
