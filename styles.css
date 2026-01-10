@@ -7255,3 +7255,1274 @@ main {
         padding: 10px !important;
     }
 }
+
+/* ===== STYLES POUR LE SYSTÈME D'ÉPARGNE ===== */
+
+/* Container principal de l'épargne */
+.savings-container {
+    padding: 20px;
+    max-width: 100%;
+}
+
+.savings-header {
+    margin-bottom: 24px;
+}
+
+.savings-header h2 {
+    margin: 0 0 16px 0;
+    color: #1d1d1f;
+    font-size: 24px;
+    font-weight: 700;
+}
+
+/* Résumé des épargnes */
+.savings-summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+    gap: 12px;
+    margin-bottom: 20px;
+}
+
+.summary-card {
+    background: linear-gradient(135deg, #f8f9fa, #e9ecef);
+    border-radius: 12px;
+    padding: 16px;
+    text-align: center;
+    border: 1px solid rgba(0,0,0,0.1);
+}
+
+.summary-amount {
+    font-size: 18px;
+    font-weight: 700;
+    color: #007AFF;
+    margin-bottom: 4px;
+}
+
+.summary-label {
+    font-size: 12px;
+    color: #666;
+    font-weight: 500;
+}
+
+/* Cartes de comptes d'épargne */
+.savings-accounts {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    margin-bottom: 20px;
+}
+
+.savings-account-card {
+    background: white;
+    border-radius: 16px;
+    padding: 20px;
+    box-shadow: 0 2px 12px rgba(0,0,0,0.1);
+    border: 2px solid transparent;
+    transition: all 0.3s ease;
+}
+
+.savings-account-card.active {
+    border-color: #34C759;
+    background: linear-gradient(135deg, #ffffff, #f0fff4);
+}
+
+.savings-account-card.inactive {
+    border-color: #ff9500;
+    background: linear-gradient(135deg, #ffffff, #fff8f0);
+    opacity: 0.8;
+}
+
+.savings-account-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 16px;
+}
+
+.account-info h3 {
+    margin: 0 0 4px 0;
+    font-size: 18px;
+    font-weight: 600;
+    color: #1d1d1f;
+}
+
+.account-status {
+    font-size: 14px;
+}
+
+.status-active {
+    color: #34C759;
+    font-weight: 500;
+}
+
+.status-inactive {
+    color: #ff9500;
+    font-weight: 500;
+}
+
+.account-actions {
+    display: flex;
+    gap: 8px;
+}
+
+/* Section solde d'épargne */
+.savings-balance-section {
+    margin-bottom: 16px;
+}
+
+.balance-main {
+    text-align: center;
+    margin-bottom: 16px;
+}
+
+.balance-main .balance-amount {
+    font-size: 32px;
+    font-weight: 700;
+    color: #007AFF;
+    margin-bottom: 4px;
+}
+
+.balance-growth {
+    font-size: 14px;
+}
+
+.growth-indicator {
+    color: #34C759;
+    font-weight: 500;
+    background: rgba(52, 199, 89, 0.1);
+    padding: 4px 8px;
+    border-radius: 8px;
+}
+
+/* Actions d'épargne */
+.savings-actions, .parent-actions {
+    display: flex;
+    gap: 8px;
+    justify-content: center;
+    flex-wrap: wrap;
+}
+
+.savings-actions .btn, .parent-actions .btn {
+    flex: 1;
+    min-width: 120px;
+}
+
+/* Aperçu des intérêts */
+.interest-preview {
+    background: linear-gradient(135deg, #e3f2fd, #f3e5f5);
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 16px;
+    border-left: 4px solid #007AFF;
+}
+
+.interest-info {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 4px;
+}
+
+.interest-label {
+    font-size: 14px;
+    color: #666;
+    font-weight: 500;
+}
+
+.interest-amount {
+    font-size: 16px;
+    font-weight: 700;
+    color: #007AFF;
+}
+
+.interest-date {
+    font-size: 12px;
+    color: #999;
+}
+
+/* Transactions récentes */
+.recent-transactions {
+    margin-top: 16px;
+}
+
+.recent-transactions h4 {
+    margin: 0 0 12px 0;
+    font-size: 16px;
+    color: #1d1d1f;
+}
+
+.transaction-item-mini {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 0;
+    border-bottom: 1px solid #f0f0f0;
+}
+
+.transaction-item-mini:last-child {
+    border-bottom: none;
+}
+
+.transaction-info {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.transaction-icon {
+    font-size: 16px;
+}
+
+.transaction-details {
+    flex: 1;
+}
+
+.transaction-desc {
+    font-size: 14px;
+    font-weight: 500;
+    color: #1d1d1f;
+    margin-bottom: 2px;
+}
+
+.transaction-date {
+    font-size: 12px;
+    color: #666;
+}
+
+.transaction-amount {
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.transaction-amount.positive {
+    color: #34C759;
+}
+
+.transaction-amount.negative {
+    color: #ff3b30;
+}
+
+/* Gestion des épargnes (mode parent) */
+.savings-management {
+    display: flex;
+    gap: 12px;
+    justify-content: center;
+    margin-top: 20px;
+    flex-wrap: wrap;
+}
+
+.savings-management .btn {
+    flex: 1;
+    min-width: 160px;
+}
+
+/* Message éducatif */
+.educational-message {
+    background: linear-gradient(135deg, #fff3cd, #ffeaa7);
+    border-radius: 16px;
+    padding: 20px;
+    margin-top: 20px;
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+    border-left: 4px solid #ffc107;
+}
+
+.message-icon {
+    font-size: 24px;
+    flex-shrink: 0;
+}
+
+.message-content h4 {
+    margin: 0 0 8px 0;
+    color: #856404;
+    font-size: 16px;
+}
+
+.message-content p {
+    margin: 0;
+    color: #856404;
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+/* Pas de transactions */
+.no-transactions {
+    text-align: center;
+    padding: 20px;
+    color: #666;
+    font-style: italic;
+}
+
+/* Modales d'épargne */
+.balance-info {
+    background: #f8f9fa;
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 20px;
+}
+
+.balance-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+}
+
+.balance-row:last-child {
+    margin-bottom: 0;
+}
+
+.balance-row .balance-amount {
+    font-weight: 600;
+    color: #007AFF;
+}
+
+.interest-preview-modal {
+    background: linear-gradient(135deg, #e8f5e8, #f0fff0);
+    border-radius: 12px;
+    padding: 16px;
+    margin: 16px 0;
+    border-left: 4px solid #34C759;
+}
+
+.preview-info {
+    font-size: 14px;
+    color: #155724;
+    line-height: 1.5;
+}
+
+.warning-message {
+    background: linear-gradient(135deg, #fff3cd, #ffeaa7);
+    border-radius: 12px;
+    padding: 16px;
+    margin: 16px 0;
+    border-left: 4px solid #ffc107;
+    color: #856404;
+    font-size: 14px;
+}
+
+.educational-note {
+    background: linear-gradient(135deg, #e3f2fd, #f3e5f5);
+    border-radius: 12px;
+    padding: 16px;
+    margin: 16px 0;
+    border-left: 4px solid #007AFF;
+    color: #0d47a1;
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+/* Champs de formulaire pour l'épargne */
+.form-input, .form-textarea {
+    width: 100%;
+    padding: 12px 16px;
+    border: 2px solid #e0e0e0;
+    border-radius: 12px;
+    font-size: 16px;
+    transition: border-color 0.3s ease;
+    font-family: inherit;
+}
+
+.form-input:focus, .form-textarea:focus {
+    outline: none;
+    border-color: #007AFF;
+}
+
+.form-textarea {
+    resize: vertical;
+    min-height: 80px;
+}
+
+/* Responsive pour l'épargne */
+@media (max-width: 480px) {
+    .savings-summary {
+        grid-template-columns: 1fr 1fr;
+    }
+    
+    .savings-actions, .parent-actions {
+        flex-direction: column;
+    }
+    
+    .savings-actions .btn, .parent-actions .btn {
+        min-width: auto;
+    }
+    
+    .savings-management {
+        flex-direction: column;
+    }
+    
+    .educational-message {
+        flex-direction: column;
+        text-align: center;
+    }
+    
+    .message-icon {
+        align-self: center;
+    }
+}
+
+/* Animation pour les cartes d'épargne */
+.savings-account-card {
+    animation: slideInUp 0.6s ease-out;
+}
+
+@keyframes slideInUp {
+    from {
+        opacity: 0;
+        transform: translateY(30px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* États de hover pour les cartes */
+.savings-account-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 20px rgba(0,0,0,0.15);
+}
+
+/* Indicateurs visuels pour les montants */
+.balance-amount {
+    position: relative;
+}
+
+.balance-amount::after {
+    content: '';
+    position: absolute;
+    bottom: -2px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 40px;
+    height: 2px;
+    background: linear-gradient(90deg, #007AFF, #5856D6);
+    border-radius: 1px;
+}
+/* ===== STYLES POUR LES MODALES D'ÉPARGNE ===== */
+
+/* Simulation d'intérêts dans les paramètres */
+.interest-simulation {
+    background: linear-gradient(135deg, #e8f5e8, #f0fff0);
+    border-radius: 12px;
+    padding: 16px;
+    margin: 16px 0;
+    border-left: 4px solid #34C759;
+}
+
+.interest-simulation h4 {
+    margin: 0 0 8px 0;
+    color: #155724;
+    font-size: 16px;
+}
+
+.simulation-info {
+    color: #155724;
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+/* Historique d'épargne */
+.savings-history-content {
+    max-height: 400px;
+    overflow-y: auto;
+}
+
+.empty-history {
+    text-align: center;
+    padding: 40px 20px;
+    color: #666;
+}
+
+.history-stats {
+    display: flex;
+    justify-content: space-around;
+    background: #f8f9fa;
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 20px;
+}
+
+.stat-item {
+    text-align: center;
+}
+
+.stat-number {
+    display: block;
+    font-size: 20px;
+    font-weight: 700;
+    color: #007AFF;
+    margin-bottom: 4px;
+}
+
+.stat-label {
+    font-size: 12px;
+    color: #666;
+    font-weight: 500;
+}
+
+.history-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.history-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    padding: 16px;
+    background: white;
+    border-radius: 12px;
+    border: 1px solid #e0e0e0;
+    transition: all 0.3s ease;
+}
+
+.history-item:hover {
+    border-color: #007AFF;
+    box-shadow: 0 2px 8px rgba(0,122,255,0.1);
+}
+
+.history-info {
+    flex: 1;
+}
+
+.history-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+}
+
+.history-icon {
+    font-size: 16px;
+}
+
+.history-type {
+    font-weight: 600;
+    color: #1d1d1f;
+    font-size: 14px;
+}
+
+.status-badge {
+    font-size: 11px;
+    padding: 2px 6px;
+    border-radius: 6px;
+    font-weight: 500;
+}
+
+.status-badge.pending {
+    background: #fff3cd;
+    color: #856404;
+}
+
+.history-description {
+    font-size: 14px;
+    color: #666;
+    margin-bottom: 4px;
+}
+
+.history-date {
+    font-size: 12px;
+    color: #999;
+}
+
+.interest-details {
+    font-size: 11px;
+    color: #34C759;
+    margin-top: 4px;
+    font-weight: 500;
+}
+
+.history-amount {
+    font-size: 16px;
+    font-weight: 700;
+    text-align: right;
+}
+
+.history-amount.positive {
+    color: #34C759;
+}
+
+.history-amount.negative {
+    color: #ff3b30;
+}
+
+/* Sélecteurs de formulaire pour l'épargne */
+select.form-input {
+    background: white;
+    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%236b7280' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='m6 8 4 4 4-4'/%3e%3c/svg%3e");
+    background-position: right 12px center;
+    background-repeat: no-repeat;
+    background-size: 16px;
+    padding-right: 40px;
+    appearance: none;
+}
+
+/* Responsive pour les modales d'épargne */
+@media (max-width: 480px) {
+    .history-stats {
+        flex-direction: column;
+        gap: 12px;
+    }
+    
+    .history-item {
+        flex-direction: column;
+        gap: 12px;
+    }
+    
+    .history-amount {
+        text-align: left;
+        align-self: flex-start;
+    }
+    
+    .savings-history-content {
+        max-height: 300px;
+    }
+}
+
+/* Animation pour l'historique */
+.history-item {
+    animation: fadeInUp 0.4s ease-out;
+}
+
+@keyframes fadeInUp {
+    from {
+        opacity: 0;
+        transform: translateY(20px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* Amélioration des sliders pour les paramètres */
+.slider-container {
+    position: relative;
+    margin: 12px 0;
+}
+
+.slider {
+    width: 100%;
+    height: 6px;
+    border-radius: 3px;
+    background: #e0e0e0;
+    outline: none;
+    -webkit-appearance: none;
+}
+
+.slider::-webkit-slider-thumb {
+    appearance: none;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #007AFF;
+    cursor: pointer;
+    box-shadow: 0 2px 6px rgba(0,122,255,0.3);
+    transition: all 0.3s ease;
+}
+
+.slider::-webkit-slider-thumb:hover {
+    transform: scale(1.1);
+    box-shadow: 0 4px 12px rgba(0,122,255,0.4);
+}
+
+.slider::-moz-range-thumb {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #007AFF;
+    cursor: pointer;
+    border: none;
+    box-shadow: 0 2px 6px rgba(0,122,255,0.3);
+}
+
+.slider-value {
+    text-align: center;
+    margin-top: 8px;
+    font-weight: 600;
+    color: #007AFF;
+}
+
+/* Indicateurs visuels pour les taux d'intérêt */
+.interest-rate-indicator {
+    display: inline-block;
+    padding: 4px 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    margin-left: 8px;
+}
+
+.rate-low {
+    background: #d4edda;
+    color: #155724;
+}
+
+.rate-medium {
+    background: #fff3cd;
+    color: #856404;
+}
+
+.rate-high {
+    background: #f8d7da;
+    color: #721c24;
+}
+/* ===== STYLES POUR LA CRÉATION DE COMPTES D'ÉPARGNE ===== */
+
+/* Information éducative dans les modales */
+.educational-info {
+    background: linear-gradient(135deg, #e3f2fd, #f3e5f5);
+    border-radius: 12px;
+    padding: 16px;
+    margin: 16px 0;
+    border-left: 4px solid #007AFF;
+}
+
+.educational-info h4 {
+    margin: 0 0 8px 0;
+    color: #0d47a1;
+    font-size: 16px;
+}
+
+.educational-info ul {
+    margin: 8px 0;
+    padding-left: 20px;
+    color: #0d47a1;
+    font-size: 14px;
+}
+
+.educational-info li {
+    margin-bottom: 4px;
+    line-height: 1.4;
+}
+
+/* Amélioration des formulaires */
+.form-group {
+    margin-bottom: 20px;
+}
+
+.form-group label {
+    display: block;
+    margin-bottom: 8px;
+    font-weight: 600;
+    color: #1d1d1f;
+    font-size: 14px;
+}
+
+.form-group small {
+    display: block;
+    margin-top: 4px;
+    font-size: 12px;
+    color: #666;
+    line-height: 1.3;
+}
+
+/* Sélecteurs améliorés */
+.form-input:focus {
+    border-color: #007AFF;
+    box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.1);
+}
+
+/* Animation pour les nouvelles cartes d'épargne */
+.savings-account-card.new {
+    animation: bounceIn 0.6s ease-out;
+}
+
+@keyframes bounceIn {
+    0% {
+        opacity: 0;
+        transform: scale(0.3);
+    }
+    50% {
+        opacity: 1;
+        transform: scale(1.05);
+    }
+    70% {
+        transform: scale(0.9);
+    }
+    100% {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+/* Indicateurs de statut améliorés */
+.account-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.status-indicator {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    display: inline-block;
+}
+
+.status-indicator.active {
+    background: #34C759;
+    box-shadow: 0 0 6px rgba(52, 199, 89, 0.4);
+}
+
+.status-indicator.inactive {
+    background: #ff9500;
+    box-shadow: 0 0 6px rgba(255, 149, 0, 0.4);
+}
+
+/* Amélioration des boutons d'action */
+.btn-small {
+    padding: 8px 12px;
+    font-size: 13px;
+    border-radius: 8px;
+}
+
+.btn-link {
+    background: none;
+    border: none;
+    color: #007AFF;
+    text-decoration: underline;
+    cursor: pointer;
+    font-size: 13px;
+}
+
+.btn-link:hover {
+    color: #0056b3;
+    text-decoration: none;
+}
+
+/* Responsive pour les nouveaux éléments */
+@media (max-width: 480px) {
+    .educational-info {
+        margin: 12px 0;
+        padding: 12px;
+    }
+    
+    .educational-info h4 {
+        font-size: 14px;
+    }
+    
+    .educational-info ul {
+        font-size: 13px;
+        padding-left: 16px;
+    }
+    
+    .form-group {
+        margin-bottom: 16px;
+    }
+}
+
+/* Effets de hover pour les éléments interactifs */
+.savings-account-card .btn:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+}
+
+/* Indicateurs visuels pour les montants d'épargne */
+.savings-balance-section .balance-amount {
+    position: relative;
+    display: inline-block;
+}
+
+.savings-balance-section .balance-amount::before {
+    content: '🏦';
+    position: absolute;
+    left: -30px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 20px;
+    opacity: 0.3;
+}
+
+/* Animation pour les notifications d'épargne */
+.notification.savings {
+    background: linear-gradient(135deg, #34C759, #30D158);
+    color: white;
+}
+
+.notification.savings::before {
+    content: '🏦';
+    margin-right: 8px;
+}
+/* ===== STYLES POUR LA VALIDATION DES RETRAITS ===== */
+
+/* Alerte pour les demandes en attente */
+.pending-requests-alert {
+    background: linear-gradient(135deg, #fff3cd, #ffeaa7);
+    border: 1px solid #ffc107;
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 16px;
+    animation: pulse 2s infinite;
+}
+
+.alert-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.alert-icon {
+    font-size: 18px;
+    animation: bounce 1s infinite;
+}
+
+.alert-text {
+    flex: 1;
+    font-weight: 600;
+    color: #856404;
+}
+
+@keyframes pulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.02); }
+}
+
+@keyframes bounce {
+    0%, 20%, 50%, 80%, 100% { transform: translateY(0); }
+    40% { transform: translateY(-5px); }
+    60% { transform: translateY(-3px); }
+}
+
+/* Contenu des demandes en attente */
+.pending-requests-content {
+    max-height: 400px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.request-card {
+    background: white;
+    border: 2px solid #e0e0e0;
+    border-radius: 16px;
+    padding: 20px;
+    transition: all 0.3s ease;
+}
+
+.request-card:hover {
+    border-color: #007AFF;
+    box-shadow: 0 4px 16px rgba(0,122,255,0.1);
+}
+
+.request-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 16px;
+}
+
+.request-info h4 {
+    margin: 0 0 8px 0;
+    color: #1d1d1f;
+    font-size: 16px;
+}
+
+.request-amount {
+    font-size: 24px;
+    font-weight: 700;
+    color: #ff9500;
+}
+
+.request-date {
+    font-size: 12px;
+    color: #666;
+    text-align: right;
+}
+
+.request-justification {
+    background: #f8f9fa;
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 16px;
+    border-left: 4px solid #007AFF;
+}
+
+.request-justification strong {
+    color: #1d1d1f;
+    font-size: 14px;
+}
+
+.request-justification p {
+    margin: 8px 0 0 0;
+    font-style: italic;
+    color: #333;
+    font-size: 15px;
+    line-height: 1.4;
+    background: white;
+    padding: 12px;
+    border-radius: 8px;
+    border: 1px solid #e0e0e0;
+}
+
+.request-context {
+    display: flex;
+    justify-content: space-between;
+    background: #f0f8ff;
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 16px;
+}
+
+.context-item {
+    text-align: center;
+}
+
+.context-label {
+    display: block;
+    font-size: 12px;
+    color: #666;
+    margin-bottom: 4px;
+}
+
+.context-value {
+    font-size: 16px;
+    font-weight: 600;
+    color: #007AFF;
+}
+
+.request-actions {
+    display: flex;
+    gap: 12px;
+    justify-content: center;
+}
+
+.request-actions .btn {
+    flex: 1;
+    min-width: 120px;
+}
+
+/* Badges de statut pour les transactions */
+.status-badge {
+    display: inline-block;
+    padding: 4px 8px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    margin-top: 4px;
+}
+
+.status-badge.pending {
+    background: #fff3cd;
+    color: #856404;
+    border: 1px solid #ffc107;
+}
+
+.status-badge.approved {
+    background: #d4edda;
+    color: #155724;
+    border: 1px solid #34C759;
+}
+
+.status-badge.rejected {
+    background: #f8d7da;
+    color: #721c24;
+    border: 1px solid #dc3545;
+}
+
+/* Raison de refus */
+.rejection-reason {
+    background: #f8d7da;
+    border: 1px solid #dc3545;
+    border-radius: 8px;
+    padding: 8px 12px;
+    margin-top: 8px;
+    font-size: 12px;
+}
+
+.rejection-reason strong {
+    color: #721c24;
+}
+
+/* Modal de refus */
+.rejection-info {
+    background: #f8f9fa;
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 20px;
+}
+
+.original-request {
+    border-left: 4px solid #007AFF;
+    padding-left: 12px;
+}
+
+.original-request strong {
+    color: #1d1d1f;
+    font-size: 14px;
+}
+
+.original-request p {
+    margin: 8px 0 0 0;
+    font-style: italic;
+    color: #333;
+    background: white;
+    padding: 12px;
+    border-radius: 8px;
+    border: 1px solid #e0e0e0;
+}
+
+.educational-tip {
+    background: linear-gradient(135deg, #e3f2fd, #f3e5f5);
+    border-radius: 12px;
+    padding: 16px;
+    margin: 16px 0;
+    border-left: 4px solid #007AFF;
+}
+
+.educational-tip h4 {
+    margin: 0 0 8px 0;
+    color: #0d47a1;
+    font-size: 14px;
+}
+
+.educational-tip ul {
+    margin: 8px 0;
+    color: #0d47a1;
+}
+
+.educational-tip li {
+    margin-bottom: 4px;
+    font-size: 13px;
+    line-height: 1.4;
+}
+
+/* Responsive pour les demandes */
+@media (max-width: 480px) {
+    .alert-header {
+        flex-direction: column;
+        gap: 8px;
+        text-align: center;
+    }
+    
+    .request-header {
+        flex-direction: column;
+        gap: 8px;
+    }
+    
+    .request-date {
+        text-align: left;
+    }
+    
+    .request-context {
+        flex-direction: column;
+        gap: 12px;
+    }
+    
+    .request-actions {
+        flex-direction: column;
+    }
+    
+    .request-actions .btn {
+        min-width: auto;
+    }
+}
+
+/* Animation pour les nouvelles demandes */
+.request-card.new {
+    animation: slideInRight 0.5s ease-out;
+}
+
+@keyframes slideInRight {
+    from {
+        opacity: 0;
+        transform: translateX(100px);
+    }
+    to {
+        opacity: 1;
+        transform: translateX(0);
+    }
+}
+
+/* Amélioration des transactions avec statut */
+.transaction-item-mini {
+    position: relative;
+}
+
+.transaction-item-mini .status-badge {
+    margin-top: 2px;
+}
+
+.transaction-details {
+    flex: 1;
+}
+
+/* Indicateur visuel pour les demandes en attente */
+.savings-account-card:has(.pending-requests-alert) {
+    border-color: #ffc107;
+    box-shadow: 0 0 0 2px rgba(255, 193, 7, 0.2);
+}
+
+/* Animation pour les notifications de validation */
+.notification.approval {
+    background: linear-gradient(135deg, #34C759, #30D158);
+}
+
+.notification.rejection {
+    background: linear-gradient(135deg, #ff3b30, #ff6b6b);
+}
+/* ===== ALERTE GLOBALE POUR LES DEMANDES ===== */
+
+.global-pending-alert {
+    background: linear-gradient(135deg, #ff9500, #ffb347);
+    color: white;
+    border-radius: 12px;
+    padding: 12px 16px;
+    margin-bottom: 16px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-weight: 600;
+    box-shadow: 0 2px 8px rgba(255, 149, 0, 0.3);
+    animation: glow 2s ease-in-out infinite alternate;
+}
+
+.global-pending-alert .alert-icon {
+    font-size: 20px;
+    animation: ring 1s ease-in-out infinite;
+}
+
+.global-pending-alert .alert-text {
+    flex: 1;
+}
+
+@keyframes glow {
+    from { box-shadow: 0 2px 8px rgba(255, 149, 0, 0.3); }
+    to { box-shadow: 0 4px 16px rgba(255, 149, 0, 0.6); }
+}
+
+@keyframes ring {
+    0%, 100% { transform: rotate(0deg); }
+    25% { transform: rotate(-10deg); }
+    75% { transform: rotate(10deg); }
+}
+
+/* Carte de résumé avec alerte */
+.summary-card.alert {
+    background: linear-gradient(135deg, #fff3cd, #ffeaa7);
+    border: 2px solid #ffc107;
+    animation: pulse 1.5s ease-in-out infinite;
+}
+
+.summary-card.alert .summary-amount {
+    color: #856404;
+}
+
+.summary-card.alert .summary-label {
+    color: #856404;
+    font-weight: 600;
+}
+
+/* Responsive pour les alertes */
+@media (max-width: 480px) {
+    .global-pending-alert {
+        flex-direction: column;
+        text-align: center;
+        gap: 8px;
+    }
+}

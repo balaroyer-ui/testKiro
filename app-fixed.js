@@ -1,6 +1,14 @@
 class KidsWallet {
     constructor() {
-        this.wallets = JSON.parse(localStorage.getItem('wallets')) || [];
+        // Initialiser le gestionnaire de sécurité
+        this.security = window.SecurityManager || new SecurityManager();
+        
+        // Document famille fixe pour la synchronisation
+        this.FAMILY_DOCUMENT_ID = 'family_mk87jvtd_oeiqbr0f4';
+        
+        // Charger et valider les données avec sécurité
+        this.loadSecureData();
+        
         this.currentMode = 'child';
         this.currentWallet = null;
         this.monthlyAllocation = parseFloat(localStorage.getItem('monthlyAllocation')) || 20;
@@ -8,6 +16,12 @@ class KidsWallet {
         this.currentView = 'wallets';
         this.isDarkMode = localStorage.getItem('darkMode') === 'true';
         this.isFirstLaunch = !localStorage.getItem('hasLaunched');
+        
+        // Log de démarrage sécurisé
+        this.security.logSecurityEvent('app_start', {
+            walletsCount: this.wallets.length,
+            hasPin: Boolean(this.parentPin)
+        });
         
         // Nettoyer les portefeuilles supprimés qui pourraient avoir été restaurés
         this.cleanupDeletedWallets();
@@ -46,6 +60,39 @@ class KidsWallet {
         }
     }
 
+    /**
+     * Charge les données de manière sécurisée
+     */
+    loadSecureData() {
+        try {
+            const rawData = localStorage.getItem('wallets');
+            if (!rawData) {
+                this.wallets = [];
+                return;
+            }
+
+            const parsedData = JSON.parse(rawData);
+            if (!Array.isArray(parsedData)) {
+                console.warn('Données de portefeuilles corrompues détectées');
+                this.security.logSecurityEvent('data_corruption', { type: 'not_array' });
+                this.wallets = [];
+                return;
+            }
+
+            // Nettoyer et valider chaque portefeuille
+            this.wallets = parsedData
+                .map(wallet => this.security.sanitizeWalletData(wallet))
+                .filter(Boolean); // Supprimer les portefeuilles invalides
+
+            console.log(`✅ ${this.wallets.length} portefeuilles chargés et sécurisés`);
+            
+        } catch (error) {
+            console.error('Erreur lors du chargement sécurisé des données:', error);
+            this.security.logSecurityEvent('data_load_error', { error: error.message });
+            this.wallets = [];
+        }
+    }
+
     migrateWallets() {
         let needsSave = false;
         this.wallets.forEach(wallet => {
@@ -55,6 +102,23 @@ class KidsWallet {
             }
             if (!wallet.lastTaskGeneration) {
                 wallet.lastTaskGeneration = null;
+                needsSave = true;
+            }
+            // Migration pour le système d'épargne
+            if (!wallet.savingsAccount) {
+                wallet.savingsAccount = {
+                    id: 'savings_' + wallet.id,
+                    name: 'Mon épargne',
+                    balance: 0.00,
+                    interestRate: 2.0, // 2% par mois par défaut
+                    interestType: 'compound',
+                    frequency: 'monthly',
+                    isActive: false, // Désactivé par défaut
+                    maxBalance: null,
+                    createdDate: new Date().toISOString(),
+                    lastInterestDate: null,
+                    transactions: []
+                };
                 needsSave = true;
             }
         });
@@ -262,8 +326,7 @@ class KidsWallet {
                     case '1': e.preventDefault(); this.setView('wallets'); break;
                     case '2': e.preventDefault(); this.setView('goals'); break;
                     case '3': e.preventDefault(); this.setView('tasks'); break;
-                    case '4': e.preventDefault(); this.setView('stats'); break;
-                    case '5': if(this.currentMode === 'parent') { e.preventDefault(); this.setView('settings'); } break;
+                    case '4': if(this.currentMode === 'parent') { e.preventDefault(); this.setView('settings'); } break;
                 }
             }
         });
@@ -304,23 +367,48 @@ class KidsWallet {
         console.log('Events bindés, PIN actuel:', this.parentPin);
     }
 
-    setMode(mode) {
-        console.log('setMode appelé avec:', mode, 'PIN actuel:', this.parentPin);
+    async setMode(mode) {
+        console.log('setMode appelé avec:', mode, 'PIN défini:', Boolean(this.parentPin));
         
         if (mode === 'parent' && this.parentPin) {
             console.log('PIN requis pour mode parent');
             const pin = prompt('🔒 Entrez le code PIN parental:');
-            console.log('PIN saisi:', pin);
-            if (pin !== this.parentPin) {
-                if (pin !== null) {
+            
+            if (pin === null) return; // Utilisateur a annulé
+            
+            try {
+                const isValid = await this.security.verifyPin(pin, this.parentPin);
+                
+                if (!isValid) {
                     console.log('PIN incorrect');
+                    this.security.logSecurityEvent('mode_change_failed', { 
+                        reason: 'incorrect_pin',
+                        targetMode: mode 
+                    });
                     this.showNotification('❌ Code PIN incorrect');
+                    return;
                 }
+                
+                console.log('PIN correct');
+                this.security.logSecurityEvent('mode_change_success', { 
+                    mode: 'parent',
+                    authenticated: true 
+                });
+                
+            } catch (error) {
+                console.error('Erreur lors de la vérification du PIN:', error);
+                this.showNotification('❌ Erreur lors de la vérification du PIN');
+                this.security.logSecurityEvent('mode_change_error', { 
+                    error: error.message 
+                });
                 return;
             }
-            console.log('PIN correct');
         } else {
             console.log('Pas de PIN requis ou mode enfant');
+            this.security.logSecurityEvent('mode_change_success', { 
+                mode,
+                authenticated: false 
+            });
         }
         
         console.log('Changement de mode vers:', mode);
@@ -358,6 +446,10 @@ class KidsWallet {
                             <div class="nav-tab-icon">💰</div>
                             <div class="nav-tab-text">Portefeuilles</div>
                         </button>
+                        <button class="nav-tab ${this.currentView === 'savings' ? 'active' : ''}" onclick="app.setView('savings')">
+                            <div class="nav-tab-icon">🏦</div>
+                            <div class="nav-tab-text">Épargne</div>
+                        </button>
                         <button class="nav-tab ${this.currentView === 'goals' ? 'active' : ''}" onclick="app.setView('goals')">
                             <div class="nav-tab-icon">🎯</div>
                             <div class="nav-tab-text">Objectifs</div>
@@ -366,29 +458,19 @@ class KidsWallet {
                             <div class="nav-tab-icon">✅</div>
                             <div class="nav-tab-text">Tâches</div>
                         </button>
-                        <button class="nav-tab ${this.currentView === 'stats' ? 'active' : ''}" onclick="app.setView('stats')">
-                            <div class="nav-tab-icon">📊</div>
-                            <div class="nav-tab-text">Stats</div>
-                        </button>
-                        ${this.currentMode === 'parent' ? `
-                            <button class="nav-tab ${this.currentView === 'settings' ? 'active' : ''}" onclick="app.setView('settings')">
-                                <div class="nav-tab-icon">⚙️</div>
-                                <div class="nav-tab-text">Réglages</div>
-                            </button>
-                        ` : ''}
                     </div>
                 `;
             }
             
             switch(this.currentView) {
+                case 'savings':
+                    content += this.renderSavings();
+                    break;
                 case 'goals':
                     content += this.renderGoals();
                     break;
                 case 'tasks':
                     content += this.renderTasks();
-                    break;
-                case 'stats':
-                    content += this.renderStats();
                     break;
                 case 'settings':
                     content += this.renderSettings();
@@ -424,7 +506,6 @@ class KidsWallet {
                                 <div class="tip">📚 Apprendre la gestion d'argent</div>
                                 <div class="tip">🎯 Fixer et atteindre des objectifs</div>
                                 <div class="tip">✅ Récompenser les bonnes actions</div>
-                                <div class="tip">📊 Suivre les progrès ensemble</div>
                             </div>
                         </div>
                     ` : `
@@ -437,6 +518,13 @@ class KidsWallet {
                         <div class="mode-info">
                             <strong>Mode actuel :</strong> ${this.currentMode === 'parent' ? '👨‍👩‍👧‍👦 Parent' : '👶 Enfant'}<br>
                             ${this.parentPin ? '🔒 PIN parental activé' : '🔓 Aucun PIN défini'}
+                        </div>
+                        <div class="settings-section">
+                            <div class="settings-card-simple" onclick="app.setView('settings')">
+                                <div class="settings-content">
+                                    ⚙️ Configuration
+                                </div>
+                            </div>
                         </div>
                     ` : ''}
                 </div>
@@ -521,6 +609,16 @@ class KidsWallet {
                     </div>
                 ` : ''}
             </div>
+            
+            ${this.currentMode === 'parent' ? `
+                <div class="settings-section">
+                    <div class="settings-card-simple" onclick="app.setView('settings')">
+                        <div class="settings-content">
+                            ⚙️ Configuration
+                        </div>
+                    </div>
+                </div>
+            ` : ''}
         `;
     }
 
@@ -965,8 +1063,1157 @@ class KidsWallet {
         `;
     }
 
-    renderStats() {
-        return '<div class="empty-state"><h2>📊 Statistiques</h2><p>Fonctionnalité en cours de développement</p></div>';
+    renderSavings() {
+        if (this.wallets.length === 0) {
+            return '<div class="empty-state"><h2>Créez d\'abord un porte‑monnaie</h2></div>';
+        }
+
+        // Calculer les totaux d'épargne
+        const totalSavings = this.wallets.reduce((sum, wallet) => sum + (wallet.savingsAccount?.balance || 0), 0);
+        const activeSavingsAccounts = this.wallets.filter(wallet => wallet.savingsAccount?.isActive);
+        const totalInterestEarned = this.wallets.reduce((sum, wallet) => {
+            const interestTransactions = (wallet.savingsAccount?.transactions || [])
+                .filter(t => t.type === 'interest');
+            return sum + interestTransactions.reduce((tSum, t) => tSum + t.amount, 0);
+        }, 0);
+        const totalPendingRequests = this.wallets.reduce((sum, wallet) => {
+            const pendingRequests = (wallet.savingsAccount?.transactions || [])
+                .filter(t => t.type === 'withdrawal_request' && t.status === 'pending');
+            return sum + pendingRequests.length;
+        }, 0);
+
+        return `
+            <div class="savings-container">
+                <div class="savings-header">
+                    <h2>🏦 Épargne</h2>
+                    ${totalPendingRequests > 0 && this.currentMode === 'parent' ? `
+                        <div class="global-pending-alert">
+                            <span class="alert-icon">🔔</span>
+                            <span class="alert-text">${totalPendingRequests} demande(s) de retrait en attente</span>
+                        </div>
+                    ` : ''}
+                    <div class="savings-summary">
+                        <div class="summary-card">
+                            <div class="summary-amount">${totalSavings.toFixed(2)}€</div>
+                            <div class="summary-label">Total épargné</div>
+                        </div>
+                        <div class="summary-card">
+                            <div class="summary-amount">${totalInterestEarned.toFixed(2)}€</div>
+                            <div class="summary-label">Intérêts gagnés</div>
+                        </div>
+                        <div class="summary-card">
+                            <div class="summary-amount">${activeSavingsAccounts.length}</div>
+                            <div class="summary-label">Comptes actifs</div>
+                        </div>
+                        ${this.currentMode === 'parent' && totalPendingRequests > 0 ? `
+                            <div class="summary-card alert">
+                                <div class="summary-amount">${totalPendingRequests}</div>
+                                <div class="summary-label">Demandes en attente</div>
+                            </div>
+                        ` : ''}
+                    </div>
+                </div>
+
+                ${this.wallets.length === 0 ? `
+                    <div class="empty-state">
+                        <div class="empty-state-icon">🏦</div>
+                        <h3>Aucun compte d'épargne</h3>
+                        <p>L'épargne permet d'apprendre que l'argent peut travailler pour vous !</p>
+                        ${this.currentMode === 'parent' ? `
+                            <button class="btn btn-primary" onclick="app.showCreateSavingsModal()">
+                                🏦 Créer un compte d'épargne
+                            </button>
+                        ` : ''}
+                    </div>
+                ` : `
+                    <div class="savings-accounts">
+                        ${this.wallets.map(wallet => {
+                            const savings = wallet.savingsAccount;
+                            if (!savings) return '';
+                            
+                            const recentTransactions = (savings.transactions || []).slice(0, 3);
+                            const nextInterestDate = this.calculateNextInterestDate(savings);
+                            const projectedInterest = this.calculateProjectedInterest(savings);
+                            const pendingRequests = (savings.transactions || []).filter(t => t.type === 'withdrawal_request' && t.status === 'pending');
+                            
+                            return `
+                                <div class="savings-account-card ${savings.isActive ? 'active' : 'inactive'}">
+                                    ${pendingRequests.length > 0 && this.currentMode === 'parent' ? `
+                                        <div class="pending-requests-alert">
+                                            <div class="alert-header">
+                                                <span class="alert-icon">🔔</span>
+                                                <span class="alert-text">${pendingRequests.length} demande(s) de retrait en attente</span>
+                                                <button class="btn btn-primary btn-small" onclick="app.showPendingRequestsModal('${wallet.id}')">
+                                                    📋 Gérer les demandes
+                                                </button>
+                                            </div>
+                                        </div>
+                                    ` : ''}
+                                    
+                                    <div class="savings-account-header">
+                                        <div class="account-info">
+                                            <h3>${wallet.childName} - ${savings.name}</h3>
+                                            <div class="account-status">
+                                                ${savings.isActive ? 
+                                                    `<span class="status-active">🟢 Actif • ${savings.interestRate}% ${savings.frequency === 'monthly' ? 'mensuel' : 'hebdomadaire'}</span>` :
+                                                    '<span class="status-inactive">⚪ Inactif</span>'
+                                                }
+                                            </div>
+                                        </div>
+                                        ${this.currentMode === 'parent' ? `
+                                            <div class="account-actions">
+                                                <button class="btn btn-small" onclick="app.showSavingsSettingsModal('${wallet.id}')" title="Paramètres">
+                                                    ⚙️
+                                                </button>
+                                            </div>
+                                        ` : ''}
+                                    </div>
+
+                                    <div class="savings-balance-section">
+                                        <div class="balance-main">
+                                            <div class="balance-amount">${savings.balance.toFixed(2)}€</div>
+                                            <div class="balance-growth">
+                                                ${projectedInterest > 0 ? `
+                                                    <span class="growth-indicator">
+                                                        📈 +${projectedInterest.toFixed(2)}€ ${nextInterestDate ? 'le ' + new Date(nextInterestDate).toLocaleDateString('fr-FR') : 'bientôt'}
+                                                    </span>
+                                                ` : ''}
+                                            </div>
+                                        </div>
+                                        
+                                        ${this.currentMode === 'child' && wallet.balance > 0 ? `
+                                            <div class="savings-actions">
+                                                <button class="btn btn-primary btn-small" onclick="app.showDepositToSavingsModal('${wallet.id}')">
+                                                    💰 Épargner
+                                                </button>
+                                                ${savings.balance > 0 ? `
+                                                    <button class="btn btn-secondary btn-small" onclick="app.showWithdrawFromSavingsModal('${wallet.id}')">
+                                                        💸 Demander retrait
+                                                    </button>
+                                                ` : ''}
+                                            </div>
+                                        ` : ''}
+                                        
+                                        ${this.currentMode === 'parent' ? `
+                                            <div class="parent-actions">
+                                                <button class="btn btn-success btn-small" onclick="app.showDepositToSavingsModal('${wallet.id}')">
+                                                    ➕ Ajouter
+                                                </button>
+                                                ${savings.balance > 0 ? `
+                                                    <button class="btn btn-warning btn-small" onclick="app.showWithdrawFromSavingsModal('${wallet.id}')">
+                                                        ➖ Retirer
+                                                    </button>
+                                                ` : ''}
+                                                <button class="btn btn-primary btn-small" onclick="app.toggleSavingsAccount('${wallet.id}')">
+                                                    ${savings.isActive ? '⏸️ Désactiver' : '▶️ Activer'}
+                                                </button>
+                                            </div>
+                                        ` : ''}
+                                    </div>
+
+                                    ${savings.isActive && savings.balance > 0 ? `
+                                        <div class="interest-preview">
+                                            <div class="interest-info">
+                                                <span class="interest-label">Prochains intérêts</span>
+                                                <span class="interest-amount">+${projectedInterest.toFixed(2)}€</span>
+                                            </div>
+                                            <div class="interest-date">
+                                                ${nextInterestDate ? new Date(nextInterestDate).toLocaleDateString('fr-FR') : 'À calculer'}
+                                            </div>
+                                        </div>
+                                    ` : ''}
+
+                                    ${recentTransactions.length > 0 ? `
+                                        <div class="recent-transactions">
+                                            <h4>Dernières transactions</h4>
+                                            ${recentTransactions.map(transaction => {
+                                                let icon = '💰';
+                                                let typeLabel = '';
+                                                
+                                                switch(transaction.type) {
+                                                    case 'deposit':
+                                                        icon = '📥';
+                                                        typeLabel = 'Dépôt';
+                                                        break;
+                                                    case 'withdrawal':
+                                                        icon = '📤';
+                                                        typeLabel = 'Retrait';
+                                                        break;
+                                                    case 'interest':
+                                                        icon = '📈';
+                                                        typeLabel = 'Intérêts';
+                                                        break;
+                                                    case 'withdrawal_request':
+                                                        icon = '❓';
+                                                        typeLabel = 'Demande';
+                                                        break;
+                                                }
+                                                
+                                                // Ajouter le badge de statut pour les demandes
+                                                let statusBadge = '';
+                                                if (transaction.type === 'withdrawal_request') {
+                                                    if (transaction.status === 'pending') {
+                                                        statusBadge = '<div class="status-badge pending">⏳ En attente</div>';
+                                                    } else if (transaction.status === 'approved') {
+                                                        statusBadge = '<div class="status-badge approved">✅ Approuvée</div>';
+                                                    } else if (transaction.status === 'rejected') {
+                                                        statusBadge = '<div class="status-badge rejected">❌ Refusée</div>';
+                                                    }
+                                                }
+                                                
+                                                return `
+                                                    <div class="transaction-item-mini">
+                                                        <div class="transaction-info">
+                                                            <span class="transaction-icon">${icon}</span>
+                                                            <div class="transaction-details">
+                                                                <div class="transaction-desc">${transaction.description}</div>
+                                                                <div class="transaction-date">${new Date(transaction.date).toLocaleDateString('fr-FR')}</div>
+                                                                ${statusBadge}
+                                                                ${transaction.status === 'rejected' && transaction.rejectionReason ? `
+                                                                    <div class="rejection-reason">
+                                                                        <strong>Raison du refus :</strong> ${transaction.rejectionReason}
+                                                                    </div>
+                                                                ` : ''}
+                                                            </div>
+                                                        </div>
+                                                        <div class="transaction-amount ${transaction.amount >= 0 ? 'positive' : 'negative'}">
+                                                            ${transaction.type === 'withdrawal_request' ? '' : (transaction.amount >= 0 ? '+' : '')}${transaction.type === 'withdrawal_request' ? transaction.amount.toFixed(2) : transaction.amount.toFixed(2)}€
+                                                        </div>
+                                                    </div>
+                                                `;
+                                            }).join('')}
+                                            
+                                            ${savings.transactions.length > 3 ? `
+                                                <button class="btn btn-link btn-small" onclick="app.showSavingsHistory('${wallet.id}')">
+                                                    Voir tout (${savings.transactions.length})
+                                                </button>
+                                            ` : ''}
+                                        </div>
+                                    ` : `
+                                        <div class="no-transactions">
+                                            <p>💡 ${savings.isActive ? 'Commencez à épargner pour voir vos gains grandir !' : 'Activez ce compte pour commencer à épargner'}</p>
+                                        </div>
+                                    `}
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                    
+                    ${this.currentMode === 'parent' ? `
+                        <div class="savings-management">
+                            <button class="btn btn-primary" onclick="app.showCreateSavingsModal()">
+                                🏦 Nouveau compte d'épargne
+                            </button>
+                            <button class="btn btn-secondary" onclick="app.calculateAllInterests()">
+                                📈 Calculer intérêts maintenant
+                            </button>
+                        </div>
+                    ` : ''}
+                `}
+
+                ${this.currentMode === 'child' && totalSavings > 0 ? `
+                    <div class="educational-message">
+                        <div class="message-icon">💡</div>
+                        <div class="message-content">
+                            <h4>Ton argent travaille pour toi !</h4>
+                            <p>Plus tu épargnes longtemps, plus tes intérêts grandissent. C'est la magie de l'épargne ! 🌟</p>
+                        </div>
+                    </div>
+                ` : ''}
+            </div>
+        `;
+    }
+
+    // Fonctions utilitaires pour l'épargne
+    calculateNextInterestDate(savingsAccount) {
+        if (!savingsAccount.isActive || !savingsAccount.lastInterestDate) {
+            return null;
+        }
+        
+        const lastDate = new Date(savingsAccount.lastInterestDate);
+        const nextDate = new Date(lastDate);
+        
+        if (savingsAccount.frequency === 'weekly') {
+            nextDate.setDate(nextDate.getDate() + 7);
+        } else {
+            nextDate.setMonth(nextDate.getMonth() + 1);
+        }
+        
+        return nextDate.toISOString();
+    }
+
+    calculateProjectedInterest(savingsAccount) {
+        if (!savingsAccount.isActive || savingsAccount.balance <= 0) {
+            return 0;
+        }
+        
+        let rate = savingsAccount.interestRate / 100;
+        
+        // Ajuster le taux selon la fréquence
+        if (savingsAccount.frequency === 'weekly') {
+            rate = rate / 4.33; // Approximation mensuelle vers hebdomadaire
+        }
+        
+        if (savingsAccount.interestType === 'simple') {
+            return savingsAccount.balance * rate;
+        } else {
+            // Intérêts composés
+            return savingsAccount.balance * rate;
+        }
+    }
+
+    toggleSavingsAccount(walletId) {
+        const wallet = this.wallets.find(w => w.id === walletId);
+        if (!wallet || !wallet.savingsAccount) return;
+        
+        wallet.savingsAccount.isActive = !wallet.savingsAccount.isActive;
+        
+        // Si on active le compte et qu'il n'y a pas de date de dernier intérêt, l'initialiser
+        if (wallet.savingsAccount.isActive && !wallet.savingsAccount.lastInterestDate) {
+            wallet.savingsAccount.lastInterestDate = new Date().toISOString();
+        }
+        
+        this.saveData();
+        this.render();
+        
+        const status = wallet.savingsAccount.isActive ? 'activé' : 'désactivé';
+        this.showNotification(`🏦 Compte d'épargne ${status} pour ${wallet.childName}`);
+    }
+
+    showDepositToSavingsModal(walletId) {
+        const wallet = this.wallets.find(w => w.id === walletId);
+        if (!wallet) return;
+        
+        const maxAmount = wallet.balance;
+        const savingsAccount = wallet.savingsAccount;
+        
+        this.showModal(`
+            <div class="modal-header">
+                <h2>💰 Épargner de l'argent</h2>
+                <p style="color: #666; font-size: 14px; margin: 8px 0 0 0;">
+                    Transférer vers l'épargne de ${wallet.childName}
+                </p>
+            </div>
+            
+            <div class="balance-info">
+                <div class="balance-row">
+                    <span>Solde principal :</span>
+                    <span class="balance-amount">${wallet.balance.toFixed(2)}€</span>
+                </div>
+                <div class="balance-row">
+                    <span>Épargne actuelle :</span>
+                    <span class="balance-amount">${savingsAccount.balance.toFixed(2)}€</span>
+                </div>
+            </div>
+            
+            <div class="form-group">
+                <label>Montant à épargner (€)</label>
+                <div class="slider-container">
+                    <input type="range" id="depositAmount" min="1" max="${maxAmount}" step="1" value="10" class="slider" 
+                           oninput="app.updateSliderValue('depositAmount', this.value)" ${maxAmount < 1 ? 'disabled' : ''}>
+                    <div class="slider-value">
+                        <span id="depositAmountValue">10</span>€
+                    </div>
+                </div>
+                ${maxAmount < 1 ? '<small style="color: #ff3b30;">Solde insuffisant pour épargner</small>' : ''}
+            </div>
+            
+            <div class="form-group">
+                <label>Description (optionnelle)</label>
+                <input type="text" id="depositDescription" placeholder="Ex: Épargne pour les vacances" class="form-input">
+            </div>
+            
+            ${savingsAccount.isActive ? `
+                <div class="interest-preview-modal">
+                    <div class="preview-info">
+                        💡 Avec ${savingsAccount.interestRate}% ${savingsAccount.frequency === 'monthly' ? 'par mois' : 'par semaine'}, 
+                        ce montant rapportera environ <strong>+${this.calculateProjectedInterest({...savingsAccount, balance: 10}).toFixed(2)}€</strong> d'intérêts
+                    </div>
+                </div>
+            ` : `
+                <div class="warning-message">
+                    ⚠️ Ce compte d'épargne est désactivé. ${this.currentMode === 'parent' ? 'Activez-le pour générer des intérêts.' : 'Demandez à vos parents de l\'activer.'}
+                </div>
+            `}
+            
+            <div class="modal-actions">
+                <button class="btn" onclick="app.closeModal()">Annuler</button>
+                <button class="btn btn-primary" onclick="app.depositToSavings('${walletId}')" ${maxAmount < 1 ? 'disabled' : ''}>
+                    💰 Épargner
+                </button>
+            </div>
+        `);
+    }
+
+    depositToSavings(walletId) {
+        const wallet = this.wallets.find(w => w.id === walletId);
+        const amount = parseFloat(document.getElementById('depositAmount').value);
+        const description = document.getElementById('depositDescription').value.trim() || 'Dépôt vers épargne';
+        
+        if (!wallet || !amount || amount <= 0 || amount > wallet.balance) {
+            this.showNotification('❌ Montant invalide');
+            return;
+        }
+        
+        // Transférer l'argent
+        wallet.balance -= amount;
+        wallet.savingsAccount.balance += amount;
+        
+        // Ajouter la transaction d'épargne
+        const savingsTransaction = {
+            id: Date.now().toString() + '_savings',
+            type: 'deposit',
+            amount: amount,
+            date: new Date().toISOString(),
+            description: description,
+            status: 'completed'
+        };
+        
+        wallet.savingsAccount.transactions.unshift(savingsTransaction);
+        
+        // Ajouter la transaction au portefeuille principal
+        const walletTransaction = {
+            id: Date.now().toString(),
+            amount: -amount,
+            type: 'savings_deposit',
+            description: `Transfert vers épargne: ${description}`,
+            date: new Date().toISOString()
+        };
+        
+        if (!wallet.transactions) wallet.transactions = [];
+        wallet.transactions.unshift(walletTransaction);
+        
+        this.saveData();
+        this.closeModal();
+        this.render();
+        this.showNotification(`💰 ${amount.toFixed(2)}€ transférés vers l'épargne !`);
+    }
+
+    showWithdrawFromSavingsModal(walletId) {
+        const wallet = this.wallets.find(w => w.id === walletId);
+        if (!wallet || !wallet.savingsAccount) return;
+        
+        const savingsAccount = wallet.savingsAccount;
+        const maxAmount = savingsAccount.balance;
+        
+        if (this.currentMode === 'parent') {
+            // Mode parent : retrait direct
+            this.showModal(`
+                <div class="modal-header">
+                    <h2>💸 Retirer de l'épargne</h2>
+                    <p style="color: #666; font-size: 14px; margin: 8px 0 0 0;">
+                        Retrait depuis l'épargne de ${wallet.childName}
+                    </p>
+                </div>
+                
+                <div class="balance-info">
+                    <div class="balance-row">
+                        <span>Épargne disponible :</span>
+                        <span class="balance-amount">${savingsAccount.balance.toFixed(2)}€</span>
+                    </div>
+                </div>
+                
+                <div class="form-group">
+                    <label>Montant à retirer (€)</label>
+                    <div class="slider-container">
+                        <input type="range" id="withdrawAmount" min="1" max="${maxAmount}" step="1" value="10" class="slider" 
+                               oninput="app.updateSliderValue('withdrawAmount', this.value)" ${maxAmount < 1 ? 'disabled' : ''}>
+                        <div class="slider-value">
+                            <span id="withdrawAmountValue">10</span>€
+                        </div>
+                    </div>
+                    ${maxAmount < 1 ? '<small style="color: #ff3b30;">Aucun montant disponible</small>' : ''}
+                </div>
+                
+                <div class="form-group">
+                    <label>Raison du retrait</label>
+                    <input type="text" id="withdrawReason" placeholder="Ex: Achat livre scolaire" class="form-input" required>
+                </div>
+                
+                <div class="modal-actions">
+                    <button class="btn" onclick="app.closeModal()">Annuler</button>
+                    <button class="btn btn-warning" onclick="app.withdrawFromSavings('${walletId}')" ${maxAmount < 1 ? 'disabled' : ''}>
+                        💸 Retirer
+                    </button>
+                </div>
+            `);
+        } else {
+            // Mode enfant : demande de retrait
+            this.showModal(`
+                <div class="modal-header">
+                    <h2>💸 Demander un retrait</h2>
+                    <p style="color: #666; font-size: 14px; margin: 8px 0 0 0;">
+                        Demande de retrait depuis ton épargne
+                    </p>
+                </div>
+                
+                <div class="balance-info">
+                    <div class="balance-row">
+                        <span>Ton épargne :</span>
+                        <span class="balance-amount">${savingsAccount.balance.toFixed(2)}€</span>
+                    </div>
+                </div>
+                
+                <div class="form-group">
+                    <label>Montant souhaité (€)</label>
+                    <div class="slider-container">
+                        <input type="range" id="requestAmount" min="1" max="${maxAmount}" step="1" value="10" class="slider" 
+                               oninput="app.updateSliderValue('requestAmount', this.value)" ${maxAmount < 1 ? 'disabled' : ''}>
+                        <div class="slider-value">
+                            <span id="requestAmountValue">10</span>€
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="form-group">
+                    <label>Pourquoi as-tu besoin de cet argent ?</label>
+                    <textarea id="requestJustification" placeholder="Explique à tes parents pourquoi tu veux retirer cet argent de ton épargne..." 
+                              class="form-textarea" rows="3" required></textarea>
+                </div>
+                
+                <div class="educational-note">
+                    💡 <strong>Rappel :</strong> L'épargne sert à économiser pour des projets importants. Réfléchis bien avant de retirer !
+                </div>
+                
+                <div class="modal-actions">
+                    <button class="btn" onclick="app.closeModal()">Annuler</button>
+                    <button class="btn btn-warning" onclick="app.requestWithdrawal('${walletId}')" ${maxAmount < 1 ? 'disabled' : ''}>
+                        📨 Envoyer la demande
+                    </button>
+                </div>
+            `);
+        }
+    }
+
+    withdrawFromSavings(walletId) {
+        const wallet = this.wallets.find(w => w.id === walletId);
+        const amount = parseFloat(document.getElementById('withdrawAmount').value);
+        const reason = document.getElementById('withdrawReason').value.trim();
+        
+        if (!wallet || !amount || amount <= 0 || amount > wallet.savingsAccount.balance || !reason) {
+            this.showNotification('❌ Informations invalides');
+            return;
+        }
+        
+        // Effectuer le retrait
+        wallet.savingsAccount.balance -= amount;
+        wallet.balance += amount;
+        
+        // Ajouter la transaction d'épargne
+        const savingsTransaction = {
+            id: Date.now().toString() + '_savings',
+            type: 'withdrawal',
+            amount: -amount,
+            date: new Date().toISOString(),
+            description: `Retrait: ${reason}`,
+            status: 'completed'
+        };
+        
+        wallet.savingsAccount.transactions.unshift(savingsTransaction);
+        
+        // Ajouter la transaction au portefeuille principal
+        const walletTransaction = {
+            id: Date.now().toString(),
+            amount: amount,
+            type: 'savings_withdrawal',
+            description: `Retrait épargne: ${reason}`,
+            date: new Date().toISOString()
+        };
+        
+        if (!wallet.transactions) wallet.transactions = [];
+        wallet.transactions.unshift(walletTransaction);
+        
+        this.saveData();
+        this.closeModal();
+        this.render();
+        this.showNotification(`💸 ${amount.toFixed(2)}€ retirés de l'épargne`);
+    }
+
+    requestWithdrawal(walletId) {
+        const wallet = this.wallets.find(w => w.id === walletId);
+        const amount = parseFloat(document.getElementById('requestAmount').value);
+        const justification = document.getElementById('requestJustification').value.trim();
+        
+        if (!wallet || !amount || amount <= 0 || amount > wallet.savingsAccount.balance || !justification) {
+            this.showNotification('❌ Veuillez remplir tous les champs');
+            return;
+        }
+        
+        // Créer la demande de retrait
+        const withdrawalRequest = {
+            id: Date.now().toString() + '_request',
+            type: 'withdrawal_request',
+            amount: amount,
+            date: new Date().toISOString(),
+            description: `Demande de retrait: ${justification}`,
+            status: 'pending',
+            justification: justification
+        };
+        
+        wallet.savingsAccount.transactions.unshift(withdrawalRequest);
+        
+        this.saveData();
+        this.closeModal();
+        this.render();
+        this.showNotification('📨 Demande envoyée ! Tes parents vont la recevoir.');
+    }
+
+    showSavingsSettingsModal(walletId) {
+        const wallet = this.wallets.find(w => w.id === walletId);
+        if (!wallet || !wallet.savingsAccount) return;
+        
+        const savings = wallet.savingsAccount;
+        
+        this.showModal(`
+            <div class="modal-header">
+                <h2>⚙️ Paramètres d'épargne</h2>
+                <p style="color: #666; font-size: 14px; margin: 8px 0 0 0;">
+                    Configuration pour ${wallet.childName}
+                </p>
+            </div>
+            
+            <div class="form-group">
+                <label>Nom du compte d'épargne</label>
+                <input type="text" id="savingsName" value="${savings.name}" class="form-input" placeholder="Ex: Épargne vélo">
+            </div>
+            
+            <div class="form-group">
+                <label>Taux d'intérêt (%)</label>
+                <div class="slider-container">
+                    <input type="range" id="interestRate" min="0.1" max="10" step="0.1" value="${savings.interestRate}" class="slider" 
+                           oninput="app.updateSliderValue('interestRate', this.value)">
+                    <div class="slider-value">
+                        <span id="interestRateValue">${savings.interestRate}</span>%
+                    </div>
+                </div>
+                <small style="color: #666; font-size: 12px;">
+                    Recommandé : 1-3% pour un apprentissage réaliste
+                </small>
+            </div>
+            
+            <div class="form-group">
+                <label>Fréquence des intérêts</label>
+                <select id="interestFrequency" class="form-input">
+                    <option value="weekly" ${savings.frequency === 'weekly' ? 'selected' : ''}>Hebdomadaire</option>
+                    <option value="monthly" ${savings.frequency === 'monthly' ? 'selected' : ''}>Mensuelle</option>
+                </select>
+            </div>
+            
+            <div class="form-group">
+                <label>Type d'intérêts</label>
+                <select id="interestType" class="form-input">
+                    <option value="simple" ${savings.interestType === 'simple' ? 'selected' : ''}>Intérêts simples</option>
+                    <option value="compound" ${savings.interestType === 'compound' ? 'selected' : ''}>Intérêts composés</option>
+                </select>
+                <small style="color: #666; font-size: 12px;">
+                    Composés : les intérêts génèrent eux-mêmes des intérêts
+                </small>
+            </div>
+            
+            <div class="form-group">
+                <label>Plafond d'épargne (optionnel)</label>
+                <input type="number" id="maxBalance" value="${savings.maxBalance || ''}" class="form-input" 
+                       placeholder="Ex: 500" min="0" step="10">
+                <small style="color: #666; font-size: 12px;">
+                    Laissez vide pour aucune limite
+                </small>
+            </div>
+            
+            <div class="interest-simulation">
+                <h4>💡 Simulation</h4>
+                <div class="simulation-info">
+                    Avec ${savings.balance.toFixed(2)}€ à ${savings.interestRate}% ${savings.frequency === 'monthly' ? 'par mois' : 'par semaine'} :
+                    <br><strong>Gain prévu : +${this.calculateProjectedInterest(savings).toFixed(2)}€</strong>
+                </div>
+            </div>
+            
+            <div class="modal-actions">
+                <button class="btn" onclick="app.closeModal()">Annuler</button>
+                <button class="btn btn-primary" onclick="app.updateSavingsSettings('${walletId}')">
+                    💾 Sauvegarder
+                </button>
+            </div>
+        `);
+    }
+
+    updateSavingsSettings(walletId) {
+        const wallet = this.wallets.find(w => w.id === walletId);
+        if (!wallet || !wallet.savingsAccount) return;
+        
+        const name = document.getElementById('savingsName').value.trim();
+        const rate = parseFloat(document.getElementById('interestRate').value);
+        const frequency = document.getElementById('interestFrequency').value;
+        const type = document.getElementById('interestType').value;
+        const maxBalance = document.getElementById('maxBalance').value;
+        
+        if (!name || rate < 0.1 || rate > 10) {
+            this.showNotification('❌ Paramètres invalides');
+            return;
+        }
+        
+        // Mettre à jour les paramètres
+        wallet.savingsAccount.name = name;
+        wallet.savingsAccount.interestRate = rate;
+        wallet.savingsAccount.frequency = frequency;
+        wallet.savingsAccount.interestType = type;
+        wallet.savingsAccount.maxBalance = maxBalance ? parseFloat(maxBalance) : null;
+        
+        this.saveData();
+        this.closeModal();
+        this.render();
+        this.showNotification(`⚙️ Paramètres d'épargne mis à jour pour ${wallet.childName}`);
+    }
+
+    calculateAllInterests() {
+        let totalInterestApplied = 0;
+        let accountsProcessed = 0;
+        
+        this.wallets.forEach(wallet => {
+            if (wallet.savingsAccount && wallet.savingsAccount.isActive && wallet.savingsAccount.balance > 0) {
+                const interest = this.calculateProjectedInterest(wallet.savingsAccount);
+                
+                if (interest > 0) {
+                    // Appliquer les intérêts
+                    wallet.savingsAccount.balance += interest;
+                    wallet.savingsAccount.lastInterestDate = new Date().toISOString();
+                    
+                    // Ajouter la transaction d'intérêts
+                    const interestTransaction = {
+                        id: Date.now().toString() + '_interest_' + Math.random().toString(36).substr(2, 5),
+                        type: 'interest',
+                        amount: interest,
+                        date: new Date().toISOString(),
+                        description: `Intérêts ${wallet.savingsAccount.frequency === 'monthly' ? 'mensuels' : 'hebdomadaires'} (${wallet.savingsAccount.interestRate}%)`,
+                        status: 'completed',
+                        interestDetails: {
+                            rate: wallet.savingsAccount.interestRate,
+                            period: wallet.savingsAccount.frequency,
+                            principal: wallet.savingsAccount.balance - interest
+                        }
+                    };
+                    
+                    wallet.savingsAccount.transactions.unshift(interestTransaction);
+                    
+                    totalInterestApplied += interest;
+                    accountsProcessed++;
+                }
+            }
+        });
+        
+        if (accountsProcessed > 0) {
+            this.saveData();
+            this.render();
+            this.showNotification(`📈 Intérêts calculés ! +${totalInterestApplied.toFixed(2)}€ sur ${accountsProcessed} compte(s)`);
+        } else {
+            this.showNotification('ℹ️ Aucun compte d\'épargne actif avec solde');
+        }
+    }
+
+    showSavingsHistory(walletId) {
+        const wallet = this.wallets.find(w => w.id === walletId);
+        if (!wallet || !wallet.savingsAccount) return;
+        
+        const transactions = wallet.savingsAccount.transactions || [];
+        
+        this.showModal(`
+            <div class="modal-header">
+                <h2>📊 Historique d'épargne</h2>
+                <p style="color: #666; font-size: 14px; margin: 8px 0 0 0;">
+                    ${wallet.childName} - ${wallet.savingsAccount.name}
+                </p>
+            </div>
+            
+            <div class="savings-history-content">
+                ${transactions.length === 0 ? `
+                    <div class="empty-history">
+                        <p>📭 Aucune transaction d'épargne</p>
+                    </div>
+                ` : `
+                    <div class="history-stats">
+                        <div class="stat-item">
+                            <span class="stat-number">${transactions.filter(t => t.type === 'deposit').length}</span>
+                            <span class="stat-label">Dépôts</span>
+                        </div>
+                        <div class="stat-item">
+                            <span class="stat-number">${transactions.filter(t => t.type === 'interest').length}</span>
+                            <span class="stat-label">Intérêts</span>
+                        </div>
+                        <div class="stat-item">
+                            <span class="stat-number">${transactions.filter(t => t.type === 'withdrawal').length}</span>
+                            <span class="stat-label">Retraits</span>
+                        </div>
+                    </div>
+                    
+                    <div class="history-list">
+                        ${transactions.map(transaction => {
+                            let icon = '💰';
+                            let typeLabel = '';
+                            let statusBadge = '';
+                            
+                            switch(transaction.type) {
+                                case 'deposit':
+                                    icon = '📥';
+                                    typeLabel = 'Dépôt';
+                                    break;
+                                case 'withdrawal':
+                                    icon = '📤';
+                                    typeLabel = 'Retrait';
+                                    break;
+                                case 'interest':
+                                    icon = '📈';
+                                    typeLabel = 'Intérêts';
+                                    break;
+                                case 'withdrawal_request':
+                                    icon = '❓';
+                                    typeLabel = 'Demande';
+                                    if (transaction.status === 'pending') {
+                                        statusBadge = '<span class="status-badge pending">En attente</span>';
+                                    }
+                                    break;
+                            }
+                            
+                            return `
+                                <div class="history-item">
+                                    <div class="history-info">
+                                        <div class="history-header">
+                                            <span class="history-icon">${icon}</span>
+                                            <span class="history-type">${typeLabel}</span>
+                                            ${statusBadge}
+                                        </div>
+                                        <div class="history-description">${transaction.description}</div>
+                                        <div class="history-date">${new Date(transaction.date).toLocaleDateString('fr-FR')} à ${new Date(transaction.date).toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'})}</div>
+                                        ${transaction.interestDetails ? `
+                                            <div class="interest-details">
+                                                Taux: ${transaction.interestDetails.rate}% • Principal: ${transaction.interestDetails.principal.toFixed(2)}€
+                                            </div>
+                                        ` : ''}
+                                    </div>
+                                    <div class="history-amount ${transaction.amount >= 0 ? 'positive' : 'negative'}">
+                                        ${transaction.amount >= 0 ? '+' : ''}${transaction.amount.toFixed(2)}€
+                                    </div>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                `}
+            </div>
+            
+            <div class="modal-actions">
+                <button class="btn btn-primary" onclick="app.closeModal()">Fermer</button>
+            </div>
+        `);
+    }
+
+    showCreateSavingsModal() {
+        if (this.wallets.length === 0) {
+            this.showNotification('❌ Créez d\'abord un portefeuille');
+            return;
+        }
+        
+        this.showModal(`
+            <div class="modal-header">
+                <h2>🏦 Nouveau compte d'épargne</h2>
+                <p style="color: #666; font-size: 14px; margin: 8px 0 0 0;">
+                    Créer un compte d'épargne pour apprendre la valeur de l'argent
+                </p>
+            </div>
+            
+            <div class="form-group">
+                <label>Sélectionner l'enfant</label>
+                <select id="targetWallet" class="form-input">
+                    ${this.wallets.map(wallet => `
+                        <option value="${wallet.id}">${wallet.childName}</option>
+                    `).join('')}
+                </select>
+            </div>
+            
+            <div class="form-group">
+                <label>Nom du compte d'épargne</label>
+                <input type="text" id="newSavingsName" class="form-input" placeholder="Ex: Épargne vélo, Épargne vacances..." value="Mon épargne">
+            </div>
+            
+            <div class="form-group">
+                <label>Taux d'intérêt initial (%)</label>
+                <div class="slider-container">
+                    <input type="range" id="newInterestRate" min="0.1" max="10" step="0.1" value="2" class="slider" 
+                           oninput="app.updateSliderValue('newInterestRate', this.value)">
+                    <div class="slider-value">
+                        <span id="newInterestRateValue">2</span>%
+                    </div>
+                </div>
+                <small style="color: #666; font-size: 12px;">
+                    Recommandé : 1-3% pour un apprentissage réaliste
+                </small>
+            </div>
+            
+            <div class="form-group">
+                <label>Fréquence des intérêts</label>
+                <select id="newInterestFrequency" class="form-input">
+                    <option value="monthly">Mensuelle (recommandé)</option>
+                    <option value="weekly">Hebdomadaire</option>
+                </select>
+            </div>
+            
+            <div class="form-group">
+                <label>Type d'intérêts</label>
+                <select id="newInterestType" class="form-input">
+                    <option value="compound">Intérêts composés (recommandé)</option>
+                    <option value="simple">Intérêts simples</option>
+                </select>
+                <small style="color: #666; font-size: 12px;">
+                    Composés : les intérêts génèrent eux-mêmes des intérêts (plus éducatif)
+                </small>
+            </div>
+            
+            <div class="educational-info">
+                <h4>💡 Pourquoi créer un compte d'épargne ?</h4>
+                <ul style="margin: 8px 0; padding-left: 20px; color: #666; font-size: 14px;">
+                    <li>Apprendre que l'argent peut "travailler" et grandir</li>
+                    <li>Développer la patience et la discipline financière</li>
+                    <li>Comprendre les concepts d'intérêts et de croissance</li>
+                    <li>Motiver l'épargne pour des projets à long terme</li>
+                </ul>
+            </div>
+            
+            <div class="modal-actions">
+                <button class="btn" onclick="app.closeModal()">Annuler</button>
+                <button class="btn btn-primary" onclick="app.createSavingsAccount()">
+                    🏦 Créer le compte
+                </button>
+            </div>
+        `);
+    }
+
+    createSavingsAccount() {
+        const walletId = document.getElementById('targetWallet').value;
+        const name = document.getElementById('newSavingsName').value.trim();
+        const rate = parseFloat(document.getElementById('newInterestRate').value);
+        const frequency = document.getElementById('newInterestFrequency').value;
+        const type = document.getElementById('newInterestType').value;
+        
+        const wallet = this.wallets.find(w => w.id === walletId);
+        
+        if (!wallet || !name || rate < 0.1 || rate > 10) {
+            this.showNotification('❌ Paramètres invalides');
+            return;
+        }
+        
+        // Créer le nouveau compte d'épargne (remplacer l'existant)
+        wallet.savingsAccount = {
+            id: 'savings_' + walletId + '_' + Date.now(),
+            name: name,
+            balance: 0.00,
+            interestRate: rate,
+            interestType: type,
+            frequency: frequency,
+            isActive: true, // Actif par défaut lors de la création
+            maxBalance: null,
+            createdDate: new Date().toISOString(),
+            lastInterestDate: new Date().toISOString(),
+            transactions: []
+        };
+        
+        this.saveData();
+        this.closeModal();
+        this.render();
+        this.showNotification(`🏦 Compte d'épargne "${name}" créé pour ${wallet.childName} !`);
+    }
+
+    showPendingRequestsModal(walletId) {
+        const wallet = this.wallets.find(w => w.id === walletId);
+        if (!wallet || !wallet.savingsAccount) return;
+        
+        const pendingRequests = (wallet.savingsAccount.transactions || [])
+            .filter(t => t.type === 'withdrawal_request' && t.status === 'pending');
+        
+        if (pendingRequests.length === 0) {
+            this.showNotification('ℹ️ Aucune demande en attente');
+            return;
+        }
+        
+        this.showModal(`
+            <div class="modal-header">
+                <h2>📋 Demandes de retrait</h2>
+                <p style="color: #666; font-size: 14px; margin: 8px 0 0 0;">
+                    ${wallet.childName} - ${pendingRequests.length} demande(s) en attente
+                </p>
+            </div>
+            
+            <div class="pending-requests-content">
+                ${pendingRequests.map(request => `
+                    <div class="request-card" data-request-id="${request.id}">
+                        <div class="request-header">
+                            <div class="request-info">
+                                <h4>💸 Demande de retrait</h4>
+                                <div class="request-amount">${request.amount.toFixed(2)}€</div>
+                            </div>
+                            <div class="request-date">
+                                ${new Date(request.date).toLocaleDateString('fr-FR')} à ${new Date(request.date).toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'})}
+                            </div>
+                        </div>
+                        
+                        <div class="request-justification">
+                            <strong>Justification de ${wallet.childName} :</strong>
+                            <p>"${request.justification}"</p>
+                        </div>
+                        
+                        <div class="request-context">
+                            <div class="context-item">
+                                <span class="context-label">Épargne actuelle :</span>
+                                <span class="context-value">${wallet.savingsAccount.balance.toFixed(2)}€</span>
+                            </div>
+                            <div class="context-item">
+                                <span class="context-label">Après retrait :</span>
+                                <span class="context-value">${(wallet.savingsAccount.balance - request.amount).toFixed(2)}€</span>
+                            </div>
+                        </div>
+                        
+                        <div class="request-actions">
+                            <button class="btn btn-success" onclick="app.approveWithdrawalRequest('${wallet.id}', '${request.id}')">
+                                ✅ Approuver
+                            </button>
+                            <button class="btn btn-warning" onclick="app.showRejectRequestModal('${wallet.id}', '${request.id}')">
+                                ❌ Refuser
+                            </button>
+                        </div>
+                    </div>
+                `).join('')}
+            </div>
+            
+            <div class="modal-actions">
+                <button class="btn btn-primary" onclick="app.closeModal()">Fermer</button>
+            </div>
+        `);
+    }
+
+    approveWithdrawalRequest(walletId, requestId) {
+        const wallet = this.wallets.find(w => w.id === walletId);
+        if (!wallet || !wallet.savingsAccount) return;
+        
+        const requestIndex = wallet.savingsAccount.transactions.findIndex(t => t.id === requestId);
+        if (requestIndex === -1) return;
+        
+        const request = wallet.savingsAccount.transactions[requestIndex];
+        const amount = request.amount;
+        
+        // Vérifier que le montant est toujours disponible
+        if (amount > wallet.savingsAccount.balance) {
+            this.showNotification('❌ Solde d\'épargne insuffisant');
+            return;
+        }
+        
+        // Effectuer le retrait
+        wallet.savingsAccount.balance -= amount;
+        wallet.balance += amount;
+        
+        // Marquer la demande comme approuvée
+        request.status = 'approved';
+        request.approvedDate = new Date().toISOString();
+        
+        // Ajouter la transaction de retrait effective
+        const withdrawalTransaction = {
+            id: Date.now().toString() + '_approved_withdrawal',
+            type: 'withdrawal',
+            amount: -amount,
+            date: new Date().toISOString(),
+            description: `Retrait approuvé: ${request.justification}`,
+            status: 'completed',
+            approvedBy: 'parent'
+        };
+        
+        wallet.savingsAccount.transactions.unshift(withdrawalTransaction);
+        
+        // Ajouter la transaction au portefeuille principal
+        const walletTransaction = {
+            id: Date.now().toString(),
+            amount: amount,
+            type: 'savings_withdrawal',
+            description: `Retrait épargne approuvé: ${request.justification}`,
+            date: new Date().toISOString()
+        };
+        
+        if (!wallet.transactions) wallet.transactions = [];
+        wallet.transactions.unshift(walletTransaction);
+        
+        this.saveData();
+        this.closeModal();
+        this.render();
+        this.showNotification(`✅ Retrait de ${amount.toFixed(2)}€ approuvé pour ${wallet.childName}`);
+    }
+
+    showRejectRequestModal(walletId, requestId) {
+        const wallet = this.wallets.find(w => w.id === walletId);
+        if (!wallet || !wallet.savingsAccount) return;
+        
+        const request = wallet.savingsAccount.transactions.find(t => t.id === requestId);
+        if (!request) return;
+        
+        this.showModal(`
+            <div class="modal-header">
+                <h2>❌ Refuser la demande</h2>
+                <p style="color: #666; font-size: 14px; margin: 8px 0 0 0;">
+                    Demande de ${wallet.childName} pour ${request.amount.toFixed(2)}€
+                </p>
+            </div>
+            
+            <div class="rejection-info">
+                <div class="original-request">
+                    <strong>Justification de ${wallet.childName} :</strong>
+                    <p>"${request.justification}"</p>
+                </div>
+            </div>
+            
+            <div class="form-group">
+                <label>Expliquez à ${wallet.childName} pourquoi vous refusez cette demande</label>
+                <textarea id="rejectionReason" class="form-textarea" rows="3" 
+                          placeholder="Ex: Cette dépense n'est pas nécessaire maintenant. Essaie d'économiser encore un peu pour ton objectif principal..." required></textarea>
+                <small style="color: #666; font-size: 12px;">
+                    Votre explication aidera ${wallet.childName} à mieux comprendre l'épargne
+                </small>
+            </div>
+            
+            <div class="educational-tip">
+                <h4>💡 Conseils pour refuser une demande</h4>
+                <ul style="font-size: 14px; color: #666; margin: 8px 0; padding-left: 20px;">
+                    <li>Expliquez le "pourquoi" de manière constructive</li>
+                    <li>Proposez une alternative ou un délai</li>
+                    <li>Rappelez l'objectif d'épargne principal</li>
+                    <li>Encouragez la patience et la persévérance</li>
+                </ul>
+            </div>
+            
+            <div class="modal-actions">
+                <button class="btn" onclick="app.closeModal()">Annuler</button>
+                <button class="btn btn-danger" onclick="app.rejectWithdrawalRequest('${walletId}', '${requestId}')">
+                    ❌ Confirmer le refus
+                </button>
+            </div>
+        `);
+    }
+
+    rejectWithdrawalRequest(walletId, requestId) {
+        const wallet = this.wallets.find(w => w.id === walletId);
+        const rejectionReason = document.getElementById('rejectionReason').value.trim();
+        
+        if (!wallet || !wallet.savingsAccount || !rejectionReason) {
+            this.showNotification('❌ Veuillez expliquer le refus');
+            return;
+        }
+        
+        const requestIndex = wallet.savingsAccount.transactions.findIndex(t => t.id === requestId);
+        if (requestIndex === -1) return;
+        
+        const request = wallet.savingsAccount.transactions[requestIndex];
+        
+        // Marquer la demande comme refusée
+        request.status = 'rejected';
+        request.rejectedDate = new Date().toISOString();
+        request.rejectionReason = rejectionReason;
+        
+        this.saveData();
+        this.closeModal();
+        this.render();
+        this.showNotification(`❌ Demande de retrait refusée. ${wallet.childName} recevra votre explication.`);
     }
 
     renderSettings() {
@@ -1126,6 +2373,41 @@ class KidsWallet {
         if (navigator.vibrate) {
             navigator.vibrate(30);
         }
+    }
+
+    // Centrer l'élément actif dans le carousel de navigation
+    centerActiveCarouselItem() {
+        const carousel = document.getElementById('navCarousel');
+        const activeItem = carousel?.querySelector('.nav-carousel-item.active');
+        
+        if (carousel && activeItem) {
+            const carouselRect = carousel.getBoundingClientRect();
+            const itemRect = activeItem.getBoundingClientRect();
+            
+            const scrollLeft = activeItem.offsetLeft - (carouselRect.width / 2) + (itemRect.width / 2);
+            
+            carousel.scrollTo({
+                left: scrollLeft,
+                behavior: 'smooth'
+            });
+        }
+    }
+
+    // Navigation dans la roue
+    navigateWheel(direction) {
+        const menuItems = ['wallets', 'savings', 'goals', 'tasks'];
+        if (this.currentMode === 'parent') {
+            menuItems.push('settings');
+        }
+        
+        const currentIndex = menuItems.indexOf(this.currentView);
+        let newIndex = currentIndex + direction;
+        
+        // Boucle circulaire
+        if (newIndex < 0) newIndex = menuItems.length - 1;
+        if (newIndex >= menuItems.length) newIndex = 0;
+        
+        this.setView(menuItems[newIndex]);
     }
 
     // Méthodes de navigation spécifiques
@@ -1378,19 +2660,31 @@ class KidsWallet {
         }
     }
 
-    // CRUD operations
+    // CRUD operations - Version sécurisée
     createWallet() {
-        const childName = document.getElementById('childName').value.trim();
+        const childName = document.getElementById('childName').value;
         const monthlyAllocation = parseFloat(document.getElementById('monthlyAllocation').value) || 20.00;
         
-        if (!childName) {
-            this.showNotification('❌ Veuillez entrer le nom de l\'enfant');
+        // Validation sécurisée du nom
+        if (!this.security.validateChildName(childName)) {
+            this.showNotification('❌ Nom invalide. Utilisez uniquement des lettres et espaces (1-50 caractères)');
+            this.security.logSecurityEvent('wallet_creation_failed', { reason: 'invalid_name' });
             return;
         }
 
+        // Validation du montant d'allocation
+        if (!this.security.validateAmount(monthlyAllocation)) {
+            this.showNotification('❌ Montant d\'allocation invalide (0-10000€)');
+            this.security.logSecurityEvent('wallet_creation_failed', { reason: 'invalid_allocation' });
+            return;
+        }
+
+        // Sanitiser le nom
+        const sanitizedName = this.security.sanitizeInput(childName);
+
         const wallet = {
             id: Date.now().toString(),
-            childName,
+            childName: sanitizedName,
             balance: 0,
             monthlyAllocation: monthlyAllocation,
             lastAllocation: null,
@@ -1406,6 +2700,11 @@ class KidsWallet {
         const monthlyTasks = this.generateMonthlyTasks(wallet);
         wallet.tasks.push(...monthlyTasks);
         wallet.lastTaskGeneration = new Date().toISOString();
+        
+        this.security.logSecurityEvent('wallet_created', { 
+            walletId: wallet.id, 
+            childName: sanitizedName 
+        });
         
         this.saveData();
         this.closeModal();
@@ -1681,12 +2980,33 @@ class KidsWallet {
 
     addFunds() {
         const amount = parseFloat(document.getElementById('amount').value);
-        const description = document.getElementById('description').value.trim();
+        const description = document.getElementById('description').value;
         
-        if (!amount || amount <= 0 || !description) return;
+        // Validation sécurisée du montant
+        if (!this.security.validateAmount(amount)) {
+            this.showNotification('❌ Montant invalide (0-10000€, max 2 décimales)');
+            this.security.logSecurityEvent('add_funds_failed', { reason: 'invalid_amount', amount });
+            return;
+        }
+
+        // Validation sécurisée de la description
+        if (!this.security.validateDescription(description)) {
+            this.showNotification('❌ Description invalide (1-200 caractères, pas de caractères spéciaux)');
+            this.security.logSecurityEvent('add_funds_failed', { reason: 'invalid_description' });
+            return;
+        }
+
+        const sanitizedDescription = this.security.sanitizeInput(description);
 
         this.currentWallet.balance += amount;
-        this.addTransaction(amount, 'addition', description);
+        this.addTransaction(amount, 'addition', sanitizedDescription);
+        
+        this.security.logSecurityEvent('funds_added', { 
+            walletId: this.currentWallet.id,
+            amount,
+            description: sanitizedDescription
+        });
+        
         this.saveData();
         this.closeModal();
         this.render();
@@ -1694,12 +3014,33 @@ class KidsWallet {
 
     deductFunds() {
         const amount = parseFloat(document.getElementById('amount').value);
-        const description = document.getElementById('description').value.trim();
+        const description = document.getElementById('description').value;
         
-        if (!amount || amount <= 0 || !description) return;
+        // Validation sécurisée du montant
+        if (!this.security.validateAmount(amount)) {
+            this.showNotification('❌ Montant invalide (0-10000€, max 2 décimales)');
+            this.security.logSecurityEvent('deduct_funds_failed', { reason: 'invalid_amount', amount });
+            return;
+        }
+
+        // Validation sécurisée de la description
+        if (!this.security.validateDescription(description)) {
+            this.showNotification('❌ Description invalide (1-200 caractères, pas de caractères spéciaux)');
+            this.security.logSecurityEvent('deduct_funds_failed', { reason: 'invalid_description' });
+            return;
+        }
+
+        const sanitizedDescription = this.security.sanitizeInput(description);
 
         this.currentWallet.balance = Math.max(0, this.currentWallet.balance - amount);
-        this.addTransaction(-amount, 'deduction', description);
+        this.addTransaction(-amount, 'deduction', sanitizedDescription);
+        
+        this.security.logSecurityEvent('funds_deducted', { 
+            walletId: this.currentWallet.id,
+            amount,
+            description: sanitizedDescription
+        });
+        
         this.saveData();
         this.closeModal();
         this.render();
@@ -1721,28 +3062,56 @@ class KidsWallet {
         wallet.transactions.unshift(transaction);
     }
 
-    // Security methods
-    setParentPin() {
+    // Security methods - Version sécurisée
+    async setParentPin() {
         const pin = prompt('Définissez un code PIN parental (4 chiffres minimum):');
-        if (pin && pin.length >= 4) {
-            this.parentPin = pin;
-            localStorage.setItem('parentPin', pin);
+        
+        if (pin === null) return; // Utilisateur a annulé
+        
+        if (!this.security.validatePin(pin)) {
+            this.showNotification('❌ Le PIN doit contenir entre 4 et 20 caractères (lettres et chiffres uniquement)');
+            this.security.logSecurityEvent('pin_validation_failed', { reason: 'invalid_format' });
+            return;
+        }
+
+        try {
+            const hashedPin = await this.security.hashPin(pin);
+            this.parentPin = hashedPin;
+            localStorage.setItem('parentPin', hashedPin);
+            
+            this.security.logSecurityEvent('pin_set', { success: true });
             this.render();
-            this.showNotification('🔒 Code PIN défini !');
-        } else if (pin !== null) {
-            this.showNotification('❌ Le PIN doit contenir au moins 4 caractères');
+            this.showNotification('🔒 Code PIN défini et chiffré !');
+        } catch (error) {
+            console.error('Erreur lors de la définition du PIN:', error);
+            this.showNotification('❌ Erreur lors de la définition du PIN');
+            this.security.logSecurityEvent('pin_set_error', { error: error.message });
         }
     }
 
-    removeParentPin() {
+    async removeParentPin() {
         const pin = prompt('Entrez le code PIN actuel pour le supprimer:');
-        if (pin === this.parentPin) {
-            this.parentPin = null;
-            localStorage.removeItem('parentPin');
-            this.render();
-            this.showNotification('🔓 Code PIN supprimé !');
-        } else if (pin !== null) {
-            this.showNotification('❌ Code PIN incorrect');
+        
+        if (pin === null) return; // Utilisateur a annulé
+        
+        try {
+            const isValid = await this.security.verifyPin(pin, this.parentPin);
+            
+            if (isValid) {
+                this.parentPin = null;
+                localStorage.removeItem('parentPin');
+                
+                this.security.logSecurityEvent('pin_removed', { success: true });
+                this.render();
+                this.showNotification('🔓 Code PIN supprimé !');
+            } else {
+                this.security.logSecurityEvent('pin_removal_failed', { reason: 'incorrect_pin' });
+                this.showNotification('❌ Code PIN incorrect');
+            }
+        } catch (error) {
+            console.error('Erreur lors de la suppression du PIN:', error);
+            this.showNotification('❌ Erreur lors de la vérification du PIN');
+            this.security.logSecurityEvent('pin_removal_error', { error: error.message });
         }
     }
 
@@ -1797,17 +3166,61 @@ class KidsWallet {
     }
 
     saveData() {
+        // Valider et nettoyer les données avant sauvegarde
+        if (this.security) {
+            // Nettoyer chaque portefeuille avant sauvegarde
+            this.wallets = this.wallets
+                .map(wallet => this.security.sanitizeWalletData(wallet))
+                .filter(Boolean); // Supprimer les portefeuilles invalides
+            
+            // Vérifier l'intégrité globale des données
+            if (!this.security.validateDataIntegrity({ wallets: this.wallets })) {
+                console.error('❌ Données corrompues détectées, sauvegarde annulée');
+                this.security.logSecurityEvent('save_data_failed', { 
+                    reason: 'data_integrity_violation',
+                    walletsCount: this.wallets.length 
+                });
+                return;
+            }
+        }
+        
         // Ajouter un timestamp de dernière modification
         this.wallets.forEach(wallet => {
             wallet.lastModified = new Date().toISOString();
         });
         
-        localStorage.setItem('wallets', JSON.stringify(this.wallets));
+        try {
+            localStorage.setItem('wallets', JSON.stringify(this.wallets));
+            
+            // Log de sécurité pour la sauvegarde
+            if (this.security) {
+                this.security.logSecurityEvent('data_saved', { 
+                    walletsCount: this.wallets.length,
+                    timestamp: new Date().toISOString()
+                });
+            }
+            
+        } catch (error) {
+            console.error('❌ Erreur sauvegarde localStorage:', error);
+            if (this.security) {
+                this.security.logSecurityEvent('save_data_error', { 
+                    error: error.message,
+                    type: 'localStorage'
+                });
+            }
+            return;
+        }
         
         // Sauvegarder sur Firebase directement si disponible
         if (window.firebaseDb) {
             this.saveToFirebase().catch(error => {
                 console.log('⚠️ Erreur sauvegarde Firebase (données locales sauvées):', error);
+                if (this.security) {
+                    this.security.logSecurityEvent('firebase_save_error', { 
+                        error: error.message,
+                        walletsCount: this.wallets.length
+                    });
+                }
             });
         }
         
@@ -1821,195 +3234,281 @@ class KidsWallet {
             }
         } catch (error) {
             console.log('Erreur lors de l\'ajout à la sync:', error);
+            if (this.security) {
+                this.security.logSecurityEvent('sync_service_error', { 
+                    error: error.message
+                });
+            }
         }
     }
 
     async saveToFirebase() {
         if (!window.firebaseDb) {
+            console.log('🔒 Firebase non disponible pour la sauvegarde');
             return;
         }
 
-        // Ne pas sauvegarder si les portefeuilles sont vides et qu'on a des données sur Firebase
-        if (this.wallets.length === 0) {
-            try {
-                let familyId = localStorage.getItem('familyId');
-                if (familyId) {
-                    const docRef = window.firebaseDb.collection('families').doc(familyId);
-                    const doc = await docRef.get();
-                    if (doc.exists && doc.data().wallets && doc.data().wallets.length > 0) {
-                        console.log('⚠️ Éviter d\'écraser les données Firebase avec un tableau vide');
-                        return;
-                    }
-                }
-            } catch (error) {
-                console.log('Erreur lors de la vérification Firebase:', error);
-            }
-        }
-
         try {
-            console.log('📤 Sauvegarde automatique sur Firebase...');
+            console.log('💾 Sauvegarde sur Firebase...');
             
-            // Utiliser toujours le document existant connu en priorité
-            let familyId = localStorage.getItem('familyId');
-            if (!familyId) {
-                const knownFamilyId = 'family_mjsaiy44_oiti2fadz';
-                
-                // Vérifier si le document existant existe
-                try {
-                    const docRef = window.firebaseDb.collection('families').doc(knownFamilyId);
-                    const doc = await docRef.get();
-                    
-                    if (doc.exists) {
-                        console.log('🔗 Connexion au document existant');
-                        familyId = knownFamilyId;
-                        localStorage.setItem('familyId', familyId);
-                    } else {
-                        // Créer un nouveau document seulement si l'existant n'existe pas
-                        familyId = 'family_' + Date.now().toString(36) + '_' + Math.random().toString(36).substr(2, 9);
-                        localStorage.setItem('familyId', familyId);
-                        console.log('👨‍👩‍👧‍👦 Nouvel ID famille généré:', familyId);
+            // Utiliser systématiquement le document famille spécifique
+            const familyId = this.FAMILY_DOCUMENT_ID;
+            console.log('🔗 Utilisation du document famille:', familyId);
+
+            // Préparer les données à sauvegarder - nettoyer les valeurs undefined
+            const currentTime = new Date().toISOString();
+            
+            // Fonction pour nettoyer les objets des valeurs undefined
+            const cleanObject = (obj) => {
+                if (Array.isArray(obj)) {
+                    return obj.map(item => cleanObject(item));
+                } else if (obj !== null && typeof obj === 'object') {
+                    const cleaned = {};
+                    for (const [key, value] of Object.entries(obj)) {
+                        if (value !== undefined) {
+                            cleaned[key] = cleanObject(value);
+                        }
                     }
-                } catch (error) {
-                    console.log('Erreur lors de la vérification, création nouveau document');
-                    familyId = 'family_' + Date.now().toString(36) + '_' + Math.random().toString(36).substr(2, 9);
-                    localStorage.setItem('familyId', familyId);
-                    console.log('👨‍👩‍👧‍👦 Nouvel ID famille généré:', familyId);
+                    return cleaned;
+                } else {
+                    return obj === undefined ? null : obj;
                 }
-            }
-            
-            const syncTime = new Date().toISOString();
-            const data = {
-                wallets: this.wallets,
-                lastSyncTime: syncTime,
-                updatedAt: syncTime,
-                version: 1
             };
             
-            console.log('📊 Données à sauvegarder:', { walletsCount: this.wallets.length, familyId });
+            const cleanedWallets = cleanObject(this.wallets);
             
+            const data = {
+                wallets: cleanedWallets,
+                lastSyncTime: currentTime,
+                syncedFrom: navigator.userAgent.substring(0, 50),
+                version: '1.0',
+                deviceId: localStorage.getItem('deviceId') || this.generateDeviceId()
+            };
+            
+            console.log('📊 Données à sauvegarder:', { 
+                walletsCount: cleanedWallets.length, 
+                familyId,
+                timestamp: currentTime
+            });
+            
+            // Sauvegarder sur Firebase
             const docRef = window.firebaseDb.collection('families').doc(familyId);
-            await docRef.set(data);
+            await docRef.set(data, { merge: true });
             
-            // Mettre à jour le timestamp local pour éviter les conflits
-            localStorage.setItem('lastSyncTime', syncTime);
+            // Mettre à jour le timestamp local
+            localStorage.setItem('lastSyncTime', currentTime);
             
-            console.log('✅ Données sauvegardées sur Firebase');
+            console.log('✅ Sauvegarde Firebase réussie');
+            this.showNotification('☁️ Données sauvegardées sur le cloud');
             
-            // Afficher une notification discrète
-            if (this.currentMode === 'parent') {
-                setTimeout(() => {
-                    this.showNotification('☁️ Données synchronisées');
-                }, 500);
+            // Log de sécurité
+            if (this.security) {
+                this.security.logSecurityEvent('firebase_save_success', {
+                    familyId: familyId.substring(0, 10) + '...',
+                    walletsCount: this.wallets.length,
+                    timestamp: currentTime
+                });
             }
             
         } catch (error) {
             console.error('❌ Erreur sauvegarde Firebase:', error);
+            this.showNotification('⚠️ Erreur de sauvegarde cloud - Données locales préservées');
+            
+            // Log de sécurité
+            if (this.security) {
+                this.security.logSecurityEvent('firebase_save_error', {
+                    error: error.message,
+                    code: error.code
+                });
+            }
+            
             throw error;
         }
     }
 
+    generateDeviceId() {
+        const deviceId = 'device_' + Date.now().toString(36) + '_' + Math.random().toString(36).substr(2, 9);
+        localStorage.setItem('deviceId', deviceId);
+        return deviceId;
+    }
+
     async initializeFirebaseSync() {
+        // Vérifier si la synchronisation est activée
+        if (!window.KidsWalletConfig?.syncEnabled) {
+            console.log('🔒 Synchronisation désactivée par configuration');
+            return;
+        }
+
+        // Attendre que Firebase soit disponible
+        let attempts = 0;
+        while (!window.firebaseDb && attempts < 10) {
+            console.log(`⏳ Attente Firebase (tentative ${attempts + 1}/10)...`);
+            await new Promise(resolve => setTimeout(resolve, 1000));
+            attempts++;
+        }
+
         if (!window.firebaseDb) {
-            console.log('Firebase non disponible pour la synchronisation');
+            console.log('🔒 Firebase non disponible après 10 tentatives - Mode local uniquement');
+            this.showNotification('💾 Mode local activé - Firebase indisponible');
             return;
         }
 
         try {
             console.log('🔄 Initialisation de la synchronisation Firebase...');
             
-            let familyId = localStorage.getItem('familyId');
-            
-            // Si pas de familyId, essayer de se connecter au document existant connu
-            if (!familyId) {
-                console.log('Aucun familyId trouvé, tentative de connexion au document existant...');
-                const knownFamilyId = 'family_mjsaiy44_oiti2fadz';
-                
-                try {
-                    const docRef = window.firebaseDb.collection('families').doc(knownFamilyId);
-                    const doc = await docRef.get();
-                    
-                    if (doc.exists && doc.data().wallets && doc.data().wallets.length > 0) {
-                        console.log('✅ Document existant trouvé, connexion automatique');
-                        familyId = knownFamilyId;
-                        localStorage.setItem('familyId', familyId);
-                    } else {
-                        console.log('❌ Document existant non trouvé ou vide');
-                        return;
-                    }
-                } catch (error) {
-                    console.log('❌ Erreur lors de la vérification du document existant:', error);
-                    return;
-                }
-            }
+            // Utiliser systématiquement le document famille spécifique
+            const familyId = this.FAMILY_DOCUMENT_ID;
+            console.log('🔗 Utilisation du document famille:', familyId);
 
+            // Charger les données depuis Firebase
             const docRef = window.firebaseDb.collection('families').doc(familyId);
             const doc = await docRef.get();
 
             if (doc.exists) {
                 const data = doc.data();
-                console.log('📥 Données Firebase trouvées:', { walletsCount: data.wallets?.length || 0 });
+                console.log('📥 Données Firebase trouvées:', { 
+                    walletsCount: data.wallets?.length || 0,
+                    lastSync: data.lastSyncTime 
+                });
 
                 if (data.wallets && Array.isArray(data.wallets) && data.wallets.length > 0) {
                     // Comparer les timestamps pour déterminer quelle version utiliser
                     const firebaseTime = new Date(data.lastSyncTime || '1970-01-01');
                     const localTime = new Date(localStorage.getItem('lastSyncTime') || '1970-01-01');
 
+                    console.log('🕒 Comparaison des timestamps:', {
+                        firebase: firebaseTime.toISOString(),
+                        local: localTime.toISOString(),
+                        firebaseNewer: firebaseTime > localTime
+                    });
+
                     if (firebaseTime > localTime || this.wallets.length === 0) {
-                        console.log('✅ Chargement des données depuis Firebase');
-                        this.wallets = data.wallets;
-                        localStorage.setItem('wallets', JSON.stringify(data.wallets));
+                        console.log('☁️ Chargement des données depuis Firebase');
+                        
+                        // Nettoyer et valider les données Firebase
+                        const cleanWallets = data.wallets
+                            .map(wallet => this.security ? this.security.sanitizeWalletData(wallet) : wallet)
+                            .filter(Boolean);
+                        
+                        this.wallets = cleanWallets;
+                        localStorage.setItem('wallets', JSON.stringify(cleanWallets));
                         localStorage.setItem('lastSyncTime', data.lastSyncTime);
+                        
                         this.render();
-                        this.showNotification('☁️ Données synchronisées depuis le cloud');
+                        this.showNotification(`☁️ ${cleanWallets.length} portefeuilles synchronisés depuis le cloud`);
+                        
+                        // Log de sécurité
+                        if (this.security) {
+                            this.security.logSecurityEvent('firebase_sync_loaded', {
+                                walletsCount: cleanWallets.length,
+                                source: 'firebase'
+                            });
+                        }
                     } else {
                         console.log('📱 Données locales plus récentes, sauvegarde sur Firebase');
                         await this.saveToFirebase();
+                        this.showNotification('☁️ Données locales sauvegardées sur le cloud');
                     }
                 } else if (this.wallets.length > 0) {
                     console.log('📤 Sauvegarde des données locales sur Firebase');
                     await this.saveToFirebase();
+                    this.showNotification('☁️ Données locales sauvegardées sur le cloud');
                 }
 
                 // Configurer la synchronisation en temps réel
                 this.setupRealtimeSync(docRef);
+                console.log('🔄 Synchronisation temps réel activée');
+                
             } else {
                 console.log('📄 Aucune donnée Firebase, première synchronisation');
                 if (this.wallets.length > 0) {
                     await this.saveToFirebase();
+                    this.showNotification('☁️ Première synchronisation terminée');
+                } else {
+                    this.showNotification('💾 Mode local - Créez un portefeuille pour activer la sync');
                 }
             }
 
         } catch (error) {
             console.error('❌ Erreur lors de l\'initialisation Firebase:', error);
-            this.showNotification('⚠️ Erreur de synchronisation, mode local uniquement');
+            console.log('🔒 Basculement en mode local uniquement');
+            this.showNotification('💾 Mode local activé - Erreur de synchronisation');
+            
+            // Log de sécurité
+            if (this.security) {
+                this.security.logSecurityEvent('firebase_init_failed', { 
+                    error: error.message,
+                    code: error.code,
+                    fallback: 'local_mode'
+                });
+            }
         }
     }
 
     setupRealtimeSync(docRef) {
         console.log('🔄 Configuration de la synchronisation temps réel...');
         
-        docRef.onSnapshot((doc) => {
+        // Éviter les multiples listeners
+        if (this.realtimeUnsubscribe) {
+            this.realtimeUnsubscribe();
+        }
+        
+        this.realtimeUnsubscribe = docRef.onSnapshot((doc) => {
             if (doc.exists) {
                 const data = doc.data();
                 
                 if (data.wallets && data.lastSyncTime) {
                     const firebaseTime = new Date(data.lastSyncTime);
                     const localTime = new Date(localStorage.getItem('lastSyncTime') || '1970-01-01');
+                    const deviceId = localStorage.getItem('deviceId');
 
-                    // Éviter les boucles de synchronisation
-                    if (firebaseTime > localTime) {
+                    // Éviter les boucles de synchronisation en vérifiant l'origine
+                    if (firebaseTime > localTime && data.deviceId !== deviceId) {
                         console.log('📱 Mise à jour depuis un autre appareil');
-                        this.wallets = data.wallets;
-                        localStorage.setItem('wallets', JSON.stringify(data.wallets));
+                        console.log('🕒 Timestamps:', {
+                            firebase: firebaseTime.toISOString(),
+                            local: localTime.toISOString(),
+                            fromDevice: data.deviceId?.substring(0, 10) + '...'
+                        });
+                        
+                        // Nettoyer et valider les données
+                        const cleanWallets = data.wallets
+                            .map(wallet => this.security ? this.security.sanitizeWalletData(wallet) : wallet)
+                            .filter(Boolean);
+                        
+                        this.wallets = cleanWallets;
+                        localStorage.setItem('wallets', JSON.stringify(cleanWallets));
                         localStorage.setItem('lastSyncTime', data.lastSyncTime);
+                        
                         this.render();
-                        this.showNotification('🔄 Données mises à jour depuis un autre appareil');
+                        this.showNotification(`🔄 Synchronisé: ${cleanWallets.length} portefeuilles mis à jour`);
+                        
+                        // Log de sécurité
+                        if (this.security) {
+                            this.security.logSecurityEvent('realtime_sync_received', {
+                                walletsCount: cleanWallets.length,
+                                fromDevice: data.deviceId?.substring(0, 10) + '...',
+                                timestamp: data.lastSyncTime
+                            });
+                        }
                     }
                 }
             }
         }, (error) => {
             console.error('❌ Erreur synchronisation temps réel:', error);
+            console.log('🔒 Synchronisation temps réel désactivée');
+            this.showNotification('⚠️ Synchronisation temps réel indisponible');
+            
+            // Log de sécurité
+            if (this.security) {
+                this.security.logSecurityEvent('realtime_sync_error', {
+                    error: error.message,
+                    code: error.code
+                });
+            }
         });
+        
+        console.log('✅ Synchronisation temps réel configurée');
     }
 
     showEditAllocationModal(walletId) {
@@ -3068,7 +4567,7 @@ class KidsWallet {
 
     // Navigation par onglets avec gestes
     navigateTab(direction) {
-        const tabs = ['wallets', 'goals', 'tasks', 'stats'];
+        const tabs = ['wallets', 'goals', 'tasks'];
         if (this.currentMode === 'parent') tabs.push('settings');
         
         const currentIndex = tabs.indexOf(this.currentView);
