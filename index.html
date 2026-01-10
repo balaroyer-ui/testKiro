@@ -30,10 +30,13 @@
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
     
+    <!-- Module de sécurité -->
+    <script src="security.js"></script>
+    
     <script>
-        // Configuration intégrée
+        // Configuration avec Firebase activé
         window.KidsWalletConfig = {
-            syncEnabled: true,
+            syncEnabled: true, // Activer la synchronisation
             isDevelopment: false,
             sync: { autoSync: true, syncInterval: 30000, retryAttempts: 3, retryDelay: 5000 },
             ui: { showSyncStatus: true, enableNotifications: true, darkModeSupport: true },
@@ -56,36 +59,15 @@
             measurementId: "G-9RJDVW91PH"
         };
 
-        // Initialiser Firebase
-        let firebaseApp, firebaseDb;
-        try {
-            firebaseApp = firebase.initializeApp(firebaseConfig);
-            firebaseDb = firebase.firestore();
-            window.firebaseApp = firebaseApp;
-            window.firebaseDb = firebaseDb;
-            window.firebaseConfig = firebaseConfig;
-            console.log('✅ Firebase initialisé');
-            
-            // Forcer l'utilisation du document Firebase existant
-            const knownFamilyId = 'family_mjsaiy44_oiti2fadz';
-            const currentFamilyId = localStorage.getItem('familyId');
-            if (!currentFamilyId || currentFamilyId !== knownFamilyId) {
-                console.log('🔧 Correction du familyId vers le document existant');
-                localStorage.setItem('familyId', knownFamilyId);
-            }
-        } catch (error) {
-            console.error('❌ Erreur Firebase:', error);
-        }
-
         // Fonctions utilitaires
         window.isSyncAvailable = function() {
             return window.KidsWalletConfig.syncEnabled && 
-                   typeof firebaseDb !== 'undefined' && 
+                   typeof window.firebaseDb !== 'undefined' && 
+                   window.firebaseDb !== null &&
                    navigator.onLine;
         };
 
         window.showSyncStatus = function(message, type = 'info') {
-            if (!window.KidsWalletConfig.ui.enableNotifications) return;
             console.log(`[${type.toUpperCase()}] ${message}`);
             if (window.app && typeof window.app.showNotification === 'function') {
                 const icons = { info: 'ℹ️', success: '✅', warning: '⚠️', error: '❌' };
@@ -108,18 +90,46 @@
             try {
                 console.log('📦 Chargement de l\'application...');
                 
-                // Charger l'application principale
+                // Étape 1: Initialiser Firebase
+                if (window.KidsWalletConfig.syncEnabled) {
+                    console.log('🔥 Initialisation Firebase...');
+                    
+                    try {
+                        // Initialiser Firebase
+                        const firebaseApp = firebase.initializeApp(firebaseConfig);
+                        const firebaseDb = firebase.firestore();
+                        
+                        // Rendre disponible globalement
+                        window.firebaseApp = firebaseApp;
+                        window.firebaseDb = firebaseDb;
+                        window.firebaseConfig = firebaseConfig;
+                        
+                        console.log('✅ Firebase initialisé avec succès');
+                        
+                        // Test de connexion rapide
+                        await firebaseDb.enableNetwork();
+                        console.log('✅ Connexion Firebase établie');
+                        
+                    } catch (firebaseError) {
+                        console.warn('⚠️ Erreur Firebase, basculement en mode local:', firebaseError);
+                        window.firebaseApp = null;
+                        window.firebaseDb = null;
+                        window.KidsWalletConfig.syncEnabled = false;
+                    }
+                }
+                
+                // Étape 2: Charger l'application principale
                 await loadScript('app-fixed.js');
                 console.log('✅ Application chargée');
                 
                 // Notification de statut
                 setTimeout(() => {
-                    if (firebaseDb) {
-                        window.showSyncStatus('Firebase activé - Synchronisation cloud disponible', 'success');
-                        console.log('🌐 Mode: Firebase + Cloud');
+                    if (window.KidsWalletConfig.syncEnabled && window.firebaseDb) {
+                        window.showSyncStatus('☁️ Synchronisation cloud activée', 'success');
+                        console.log('☁️ Mode: Synchronisation cloud activée');
                     } else {
-                        window.showSyncStatus('Mode local uniquement', 'info');
-                        console.log('💾 Mode: Local uniquement');
+                        window.showSyncStatus('💾 Mode local activé - Synchronisation indisponible', 'info');
+                        console.log('💾 Mode: Local uniquement (synchronisation désactivée)');
                     }
                 }, 1000);
                 
@@ -154,7 +164,7 @@
                         <div style="width: 100%; height: 100%; background: linear-gradient(90deg, #007AFF, #5856D6); border-radius: 2px; animation: loading 2s ease-in-out infinite;"></div>
                     </div>
                     <p style="color: #999; font-size: 12px; margin-top: 20px;">
-                        ${window.location.hostname}
+                        Initialisation de la synchronisation cloud...
                     </p>
                 </div>
                 <style>
